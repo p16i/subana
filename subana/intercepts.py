@@ -4,24 +4,25 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+
 from subana import utils
 from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormalizer
 
 ATTRIBUTE_OUTPUT_KEY = "__output"
 
 
-def fh_intercept_output(mod, inp, outp: torch.Tensor) -> None:
+def fh_intercept_output(mod: nn.Module, inp: tuple[typing.Any, ...], outp: torch.Tensor) -> None:
     setattr(mod, ATTRIBUTE_OUTPUT_KEY, outp)
 
 
-def fh_intercept_output_and_retain_grad(mod, inp, outp: torch.Tensor) -> None:
+def fh_intercept_output_and_retain_grad(mod: nn.Module, inp: tuple[typing.Any, ...], outp: torch.Tensor) -> None:
     outp.retain_grad()
 
     setattr(mod, ATTRIBUTE_OUTPUT_KEY, outp)
 
 
-def get_module_output(module) -> torch.Tensor:
-    return getattr(module, ATTRIBUTE_OUTPUT_KEY)
+def get_module_output(module: nn.Module) -> torch.Tensor:
+    return typing.cast(torch.Tensor, getattr(module, ATTRIBUTE_OUTPUT_KEY))
 
 
 def get_module_for_layer(model: nn.Module, layer: str) -> nn.Module:
@@ -31,8 +32,8 @@ def get_module_for_layer(model: nn.Module, layer: str) -> nn.Module:
 def construct_fh_with_projection(
     U: torch.Tensor,
     shape_normalizer: typing.Optional[FeatureMapShapeNormalizer] = None,
-    device="cpu",
-) -> typing.Callable:
+    device: str = "cpu",
+) -> typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], torch.Tensor]:
     d, K = U.shape
 
     if not (d >= K):
@@ -40,7 +41,7 @@ def construct_fh_with_projection(
 
     UUT = (U @ U.T).unsqueeze(2).unsqueeze(3).to(device)
 
-    def fh(mod, inp, out):
+    def fh(mod: nn.Module, inp: tuple[typing.Any, ...], out: torch.Tensor) -> torch.Tensor:
         orig_shape = out.shape
 
         # canonicalize the featuremap shape
