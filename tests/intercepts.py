@@ -2,6 +2,7 @@ from collections import OrderedDict
 
 import numpy as np
 import pytest
+import timm
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
@@ -143,3 +144,34 @@ def test_feature_map_shape(model, inp, layer, expecteted_shape):
         dataloader=dl,
     )
     np.testing.assert_allclose(actual, expecteted_shape)
+
+
+@pytest.fixture(scope="module")
+def dinov3():
+    # randomly initialized, so no weights are downloaded; 64x64 inputs keep it fast
+    return timm.create_model("vit_small_patch16_dinov3", pretrained=False, img_size=64).eval()
+
+
+@pytest.mark.parametrize(
+    "layer,get_expected",
+    [
+        ("blocks.0", lambda model: model.blocks[0]),
+        ("blocks.11", lambda model: model.blocks[11]),
+        ("blocks.3.mlp.fc1", lambda model: model.blocks[3].mlp.fc1),
+    ],
+)
+def test_get_module_for_layer_dinov3(dinov3, layer, get_expected):
+    # DINOv3 keeps its blocks in nn.ModuleList, not nn.Sequential
+    assert isinstance(dinov3.blocks, nn.ModuleList)
+
+    assert intercepts.get_module_for_layer(dinov3, layer) is get_expected(dinov3)
+
+
+@torch.no_grad()
+def test_feature_map_shape_dinov3(dinov3):
+    dl = DataLoader(TensorDataset(torch.randn(2, 3, 64, 64)), batch_size=2)
+
+    actual = intercepts.get_feature_map_shape(model=dinov3, layer="blocks.0", dataloader=dl)
+
+    # 4x4 patches + 1 cls token + 4 register tokens
+    assert actual == (2, 16 + 1 + 4, 384)

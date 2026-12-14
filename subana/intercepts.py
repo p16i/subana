@@ -10,11 +10,11 @@ from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormal
 ATTRIBUTE_OUTPUT_KEY = "__output"
 
 
-def fh_intercept_output(mod, inp, outp: torch.Tensor):
+def fh_intercept_output(mod, inp, outp: torch.Tensor) -> None:
     setattr(mod, ATTRIBUTE_OUTPUT_KEY, outp)
 
 
-def fh_intercept_output_and_retain_grad(mod, inp, outp: torch.Tensor):
+def fh_intercept_output_and_retain_grad(mod, inp, outp: torch.Tensor) -> None:
     outp.retain_grad()
 
     setattr(mod, ATTRIBUTE_OUTPUT_KEY, outp)
@@ -25,27 +25,7 @@ def get_module_output(module) -> torch.Tensor:
 
 
 def get_module_for_layer(model: nn.Module, layer: str) -> nn.Module:
-    arr_level_layers = layer.split(".")
-
-    parent_module = model
-
-    for attr_name in arr_level_layers:
-        parsed_attr_name = utils.parse_number_if_possible(attr_name)
-
-        if parsed_attr_name is not None:
-            if not isinstance(parent_module, nn.Sequential):
-                raise ValueError(f"Expected nn.Sequential, got {type(parent_module)}")  # noqa: TRY003
-
-            if not isinstance(parsed_attr_name, int):
-                raise ValueError(f"Expected integer index, got {parsed_attr_name} of type {type(parsed_attr_name)}")  # noqa: TRY003
-
-            parent_module = parent_module[parsed_attr_name]
-        else:
-            parent_module = getattr(parent_module, attr_name)
-
-    module = parent_module
-
-    return module
+    return model.get_submodule(layer)
 
 
 def construct_fh_with_projection(
