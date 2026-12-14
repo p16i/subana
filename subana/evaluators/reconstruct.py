@@ -76,7 +76,6 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
                     err = torch.linalg.norm(output - recon_output, ord=2, dim=1)  # Compute reconstruction error
                     arr_metric_recon.update(kix, err.cpu())
 
-                    # fixme add cosine
                     cosine_sim = torch.nn.functional.cosine_similarity(output, recon_output, dim=1)
                     arr_metric_cosine.update(kix, cosine_sim.cpu())
                 finally:
