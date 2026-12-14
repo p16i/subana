@@ -4,7 +4,6 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-
 from subana import utils
 from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormalizer
 
