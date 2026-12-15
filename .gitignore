@@ -177,3 +177,6 @@ container/*.sif
 container/*.sif.hash
 container/*.sif.lock
 container/*.sif.tmp.*
+
+# token of ./jupyter.sh, generated once
+.jupyter-token
