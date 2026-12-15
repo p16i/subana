@@ -3,7 +3,6 @@ from abc import ABC, abstractmethod
 
 import pandas as pd
 import torch
-from numpy import typing as npt
 from torch import nn
 from torch.utils.data import DataLoader
 
@@ -23,7 +22,7 @@ class EvaluatorWithLowRankProjection(ABC):
         model: nn.Module,
         subspace: Subspace,
         dataloader: DataLoader,
-        arr_ks: npt.NDArray,
+        arr_ks: typing.Sequence[int],
         device: str = "cpu",
         verbose: bool = True,
     ) -> pd.DataFrame:

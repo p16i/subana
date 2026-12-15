@@ -1,13 +1,18 @@
 from collections.abc import Sequence
+from typing import Union
 
 import numpy as np
 import pandas as pd
 import torch
+from numpy import typing as npt
+from torch import nn
+from torch.utils.data import DataLoader
 from torchmetrics import MeanMetric
 from tqdm.autonotebook import tqdm
 
 from subana import intercepts
 from subana.feature_map_shape_normalizers import resolve_shape_normalizer
+from subana.subspaces import Subspace
 from subana.utils.metrics import ArrayMetric
 
 from .interface import EvaluatorWithLowRankProjection
@@ -25,16 +30,18 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             self._metric_keys += ["acc", "xent"]
 
     def evaluate(
-        self, model, subspace, dataloader, arr_ks: Sequence[int], device: str = "cpu", verbose: bool = True
+        self,
+        model: nn.Module,
+        subspace: Subspace,
+        dataloader: DataLoader,
+        arr_ks: Sequence[int],
+        device: str = "cpu",
+        verbose: bool = True,
     ) -> pd.DataFrame:
         d = subspace.d
         n = len(arr_ks)
 
         metric_norm = MeanMetric()
-        arr_metric_norm = ArrayMetric(
-            n=n,
-            base_metric=MeanMetric(),
-        )
         arr_metric_recon = ArrayMetric(
             n=n,
             base_metric=MeanMetric(),
@@ -120,26 +127,17 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
                         hook.remove()
 
         # this just make sure we have the same data types
-        arr_metric_norm = np.ones(n) * float(metric_norm.compute())
-
-        arr_metric_recon = arr_metric_recon.compute()
-        arr_metric_cosine = arr_metric_cosine.compute()
-
-        data = {
+        data: dict[str, Union[Sequence[int], npt.NDArray]] = {
             "k": arr_ks,
-            "norm": arr_metric_norm,
-            "recon_err": arr_metric_recon,
-            "cossim": arr_metric_cosine,
+            "norm": np.ones(n) * float(metric_norm.compute()),
+            "recon_err": arr_metric_recon.compute(),
+            "cossim": arr_metric_cosine.compute(),
         }
 
         if self._evaluate_acc:
-            arr_metric_acc_wrt_groundtruth = arr_metric_acc_wrt_groundtruth.compute()
-            arr_metric_acc_wrt_original = arr_metric_acc_wrt_original.compute()
-            arr_metric_xent = arr_metric_xent.compute()
-
-            data["acc_wrt_gt"] = arr_metric_acc_wrt_groundtruth
-            data["acc_wrt_ori"] = arr_metric_acc_wrt_original
-            data["xent"] = arr_metric_xent
+            data["acc_wrt_gt"] = arr_metric_acc_wrt_groundtruth.compute()
+            data["acc_wrt_ori"] = arr_metric_acc_wrt_original.compute()
+            data["xent"] = arr_metric_xent.compute()
 
         df = pd.DataFrame(data=data)
         df["d"] = d
