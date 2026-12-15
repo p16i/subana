@@ -152,12 +152,11 @@ class FunctionalSubspace(Subspace):
             layer: pcas[layer].mean.to(device) if center else None for layer in layers
         }
 
-        for lix, layer in enumerate(layers):
+        for _, layer in enumerate(layers):
             mean = _layer_mean[layer]
             d = pcas[layer].eigvecs.shape[0]
 
             _, shape_normalizer = resolve_shape_normalizer(model, layer, dataloader, device=device)
-            print("shape_normalizer", shape_normalizer)
             module = intercepts.get_module_for_layer(model, layer)
 
             for k in arr_ks[layer]:
@@ -176,10 +175,10 @@ class FunctionalSubspace(Subspace):
 
                 optimizer = torch.optim.Adam(params, lr=lr)
 
-                for _ in range(n_epochs):
-                    for batch in tqdm(
-                        dataloader, desc=f"Estimating functional subspace for layer {layer} with k={k}", leave=False
-                    ):
+                for _ in tqdm(
+                    range(n_epochs), desc=f"Estimating functional subspace for layer {layer} with k={k}", leave=False
+                ):
+                    for batch in dataloader:
                         optimizer.zero_grad()
 
                         x = utils.first_tensor_in_batch(batch).to(device)
