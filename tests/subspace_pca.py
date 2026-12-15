@@ -54,14 +54,16 @@ def test_pca_2layer_mlp_estimation(center: bool) -> None:
 
     for layer, output in expected_outputs.items():
         basis = pca[layer]
+
+        assert basis.layer == layer
         d = output.shape[1]
 
         output_mean = output.mean(dim=0)
 
         if center:
-            np.testing.assert_allclose(basis.mean.numpy(), output_mean, atol=1e-5)
+            np.testing.assert_allclose(basis._mean.numpy(), output_mean, atol=1e-5)
         else:
-            assert basis.mean is None
+            assert basis._mean is None
 
         output = output - output_mean if center else output
 
@@ -70,9 +72,9 @@ def test_pca_2layer_mlp_estimation(center: bool) -> None:
         expected_eigvals = s**2 / N
         scale = expected_eigvals[0]
 
-        assert basis.eigvecs.shape == (d, d)
-        np.testing.assert_allclose(basis.eigvals.numpy(), expected_eigvals, atol=1e-5 * scale)
-        np.testing.assert_allclose((basis.eigvecs.T @ basis.eigvecs).numpy(), np.eye(d), atol=1e-5)
+        assert basis._eigvecs.shape == (d, d)
+        np.testing.assert_allclose(basis._eigvals.numpy(), expected_eigvals, atol=1e-5 * scale)
+        np.testing.assert_allclose((basis._eigvecs.T @ basis._eigvecs).numpy(), np.eye(d), atol=1e-5)
 
         # eigenvectors are unique only up to sign, so compare the projection matrices instead
         for k in [1, 3]:

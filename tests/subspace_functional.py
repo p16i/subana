@@ -120,6 +120,8 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
     )
     subspace = subspaces["layer1"]
 
+    assert subspace.layer == "layer1"
+
     # the head ignores everything outside the row space of W, so projecting onto it loses nothing
     _, _, Vt = torch.linalg.svd(W)
     expected = Vt[:rank].T
@@ -133,9 +135,9 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
     if center:
         expected_mean = to_features_last(x).mean(0).numpy()
 
-        np.testing.assert_allclose(subspace.mean.numpy(), expected_mean, atol=1e-4)
+        np.testing.assert_allclose(subspace._mean.numpy(), expected_mean, atol=1e-4)
     else:
-        assert subspace.mean is None
+        assert subspace._mean is None
 
     assert_model_untouched(model, x, original_output)
 
@@ -176,7 +178,7 @@ def test_functional_subspace_recovers_pca_with_identity_head(center: bool, shape
         np.testing.assert_allclose(projector(subspace.Uk(k)), projector(expected[:, :k]), atol=1e-2)
 
     if center:
-        np.testing.assert_allclose(subspace.mean.numpy(), mean.numpy(), atol=1e-4)
+        np.testing.assert_allclose(subspace._mean.numpy(), mean.numpy(), atol=1e-4)
 
     assert_model_untouched(model, x, original_output)
 

@@ -30,18 +30,20 @@ def _fh_update_estimator(
 class PCA(Subspace):
     def __init__(
         self,
+        layer: str,
         eigvecs: torch.Tensor,
         eigvals: torch.Tensor,
         mean: torch.Tensor,
     ) -> None:
         super().__init__()
 
-        self.eigvals = eigvals
-        self.eigvecs = eigvecs
-        self.mean = mean
+        self._eigvals = eigvals
+        self._eigvecs = eigvecs
+        self._mean = mean
+        self._layer = layer
 
     def Uk(self, k: int) -> torch.Tensor:
-        return self.eigvecs[:, :k]
+        return self._eigvecs[:, :k]
 
     @classmethod
     @torch.no_grad()
@@ -103,6 +105,7 @@ class PCA(Subspace):
             # remark: utils.eigh already sorts by decreasing eigenvalue.
             eigvals, eigvecs = utils.eigh(estimator.cov)
             bases[layer] = cls(
+                layer=layer,
                 eigvecs=eigvecs,
                 eigvals=eigvals,
                 mean=estimator.mean if center else None,

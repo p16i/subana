@@ -85,7 +85,7 @@ class FunctionalSubspace(Subspace):
         - https://arxiv.org/abs/2609.40127
     """
 
-    def __init__(self, mean: torch.Tensor, arr_eigvecs: Mapping[int, torch.Tensor]) -> None:
+    def __init__(self, layer: str, mean: torch.Tensor, arr_eigvecs: Mapping[int, torch.Tensor]) -> None:
         """
         Args:
             mean (torch.Tensor): (d,) mean of the layer's activations.
@@ -95,17 +95,18 @@ class FunctionalSubspace(Subspace):
         """
         super().__init__()
 
-        self.mean = mean
-        self.arr_eigvecs = arr_eigvecs
+        self._layer = layer
+        self._mean = mean
+        self._arr_eigvecs = arr_eigvecs
 
     def Uk(self, k: int) -> torch.Tensor:
         """
         Return the basis vectors of the k-dimensional functional subspace.
         """
-        if k not in self.arr_eigvecs:
-            raise ValueError(f"No subspace was estimated for k={k}. Available: {sorted(self.arr_eigvecs)}")  # noqa: TRY003
+        if k not in self._arr_eigvecs:
+            raise ValueError(f"No subspace was estimated for k={k}. Available: {sorted(self._arr_eigvecs)}")  # noqa: TRY003
 
-        return self.arr_eigvecs[k]
+        return self._arr_eigvecs[k]
 
     @classmethod
     def estimate(
@@ -149,12 +150,12 @@ class FunctionalSubspace(Subspace):
         _layer_Uk: dict[tuple[str, int], torch.Tensor] = {}
 
         _layer_mean: dict[str, torch.Tensor] = {
-            layer: pcas[layer].mean.to(device) if center else None for layer in layers
+            layer: pcas[layer]._mean.to(device) if center else None for layer in layers
         }
 
         for _, layer in enumerate(layers):
             mean = _layer_mean[layer]
-            d = pcas[layer].eigvecs.shape[0]
+            d = pcas[layer]._eigvecs.shape[0]
 
             _, shape_normalizer = resolve_shape_normalizer(model, layer, dataloader, device=device)
             module = intercepts.get_module_for_layer(model, layer)
@@ -170,7 +171,7 @@ class FunctionalSubspace(Subspace):
                 lin = orthogonal(lin)
                 if init_with_pca:
                     with torch.no_grad():
-                        lin.weight = pcas[layer].eigvecs[:, :k].T.to(device)
+                        lin.weight = pcas[layer]._eigvecs[:, :k].T.to(device)
 
                 params = list(lin.parameters())
 
@@ -215,6 +216,7 @@ class FunctionalSubspace(Subspace):
             arr_Uk = {k: _layer_Uk[(layer, k)] for k in arr_ks[layer]}
 
             _subspace[layer] = cls(
+                layer=layer,
                 mean=_layer_mean[layer],
                 arr_eigvecs=arr_Uk,
             )
