@@ -98,6 +98,7 @@ class FunctionalSubspace(Subspace):
         self._layer = layer
         self._mean = mean
         self._arr_eigvecs = arr_eigvecs
+        self._d = arr_eigvecs[next(iter(arr_eigvecs))].shape[0]
 
     def Uk(self, k: int) -> torch.Tensor:
         """

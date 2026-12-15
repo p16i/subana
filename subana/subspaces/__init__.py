@@ -45,6 +45,10 @@ class Subspace(ABC):
     def layer(self) -> str:
         return self._layer
 
+    @property
+    def d(self) -> int:
+        return self._d
+
 
 # remark: keep this at the bottom (pca.py imports from this module); importing it also registers PCA.
 from subana.subspaces.functional_subspace import FunctionalSubspace  # noqa: E402, F401

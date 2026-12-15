@@ -41,6 +41,7 @@ class PCA(Subspace):
         self._eigvecs = eigvecs
         self._mean = mean
         self._layer = layer
+        self._d = eigvecs.shape[0]
 
     def Uk(self, k: int) -> torch.Tensor:
         return self._eigvecs[:, :k]
