@@ -7,10 +7,10 @@ from torch import nn
 from tqdm.autonotebook import tqdm
 
 from subana import intercepts, utils
-from subana.subspaces import Subspace, register_subspace
 from subana.estimators import CovarianceEstimator
 from subana.feature_map_shape_normalizers import resolve_shape_normalizer
 from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormalizer
+from subana.subspaces import Subspace, register_subspace
 
 
 def _fh_update_estimator(

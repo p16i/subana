@@ -5,9 +5,6 @@ from typing import Optional
 import torch
 from torch import nn
 
-from subana.estimators import CovarianceEstimator
-
-
 REGSITER_SUBSPACE : Mapping[str, "Subspace"] = {}
 
 
@@ -44,5 +41,5 @@ class Subspace(ABC):
         pass
 
 # remark: keep this at the bottom (pca.py imports from this module); importing it also registers PCA.
-from subana.subspaces.pca import PCA  # noqa: E402, F401
 from subana.subspaces.functional_subspace import FunctionalSubspace  # noqa: E402, F401
+from subana.subspaces.pca import PCA  # noqa: E402, F401
