@@ -180,3 +180,4 @@ container/*.sif.tmp.*
 
 # token of ./jupyter.sh, generated once
 .jupyter-token
+jupyter.sh
