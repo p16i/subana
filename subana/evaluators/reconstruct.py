@@ -13,15 +13,21 @@ from subana.utils.metrics import ArrayMetric
 from .interface import EvaluatorWithLowRankProjection
 
 
+# todo: change name to output fideality evaluator
 class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProjection):
-    @property
-    def metric_keys(self):
-        return ["norm", "recon_err", "cossim"]
+    def __init__(self, num_classes: int = 0, k_for_knn: Sequence[int] = [1, 5, 10]):
 
-    # todo: add centering
-    # todo: no grad
-    def evaluate(self, model, layer, dataloader, U, arr_ks, device="cpu", verbose=True):
-        d, _ = U.shape
+        self._evaluate_acc = num_classes > 0
+
+        self._metric_keys = ["norm", "recon_err", "cossim"]
+
+        if self._evaluate_acc:
+            self._metric_keys += ["acc", "xent"]
+
+    def evaluate(
+        self, model, subspace, dataloader, arr_ks: Sequence[int], device: str = "cpu", verbose: bool = True
+    ) -> pd.DataFrame:
+        d = subspace.d
         n = len(arr_ks)
 
         metric_norm = MeanMetric()
@@ -38,9 +44,23 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             base_metric=MeanMetric(),
         )
 
+        if self._evaluate_acc:
+            arr_metric_acc_wrt_groundtruth = ArrayMetric(
+                n=n,
+                base_metric=MeanMetric(),
+            )
+            arr_metric_acc_wrt_original = ArrayMetric(
+                n=n,
+                base_metric=MeanMetric(),
+            )
+            arr_metric_xent = ArrayMetric(
+                n=n,
+                base_metric=MeanMetric(),
+            )
+
         layer, feature_map_shape_normalizer = resolve_shape_normalizer(
             model=model,
-            layer=layer,
+            layer=subspace.layer,
             dataloader=dataloader,
             device=device,
         )
@@ -60,7 +80,7 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             metric_norm.update(norm)
 
             for kix, k in enumerate(arr_ks):
-                Uk = U[:, :k]
+                Uk = subspace.Uk(k)
                 hook = None
                 try:
                     module = intercepts.get_module_for_layer(model=model, layer=layer)
@@ -80,6 +100,21 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
 
                     cosine_sim = torch.nn.functional.cosine_similarity(output, recon_output, dim=1)
                     arr_metric_cosine.update(kix, cosine_sim.cpu())
+
+                    if self._evaluate_acc:
+                        assert len(batch) > 1, "Batch must contain labels for accuracy evaluation."
+                        y = batch[1].to(device)
+
+                        yhat = recon_output.argmax(dim=1)
+                        original_yhat = output.argmax(dim=1)
+
+                        acc_wrt_gt = (yhat == y).float()
+                        acc_wrt_ori = (yhat == original_yhat).float()
+
+                        arr_metric_acc_wrt_groundtruth.update(kix, acc_wrt_gt.cpu())
+                        arr_metric_acc_wrt_original.update(kix, acc_wrt_ori.cpu())
+                        arr_metric_xent.update(kix, torch.nn.functional.cross_entropy(recon_output, y).cpu())
+
                 finally:
                     if hook is not None:
                         hook.remove()
@@ -90,8 +125,23 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
         arr_metric_recon = arr_metric_recon.compute()
         arr_metric_cosine = arr_metric_cosine.compute()
 
-        data = dict(zip(["k", *self.metric_keys], [arr_ks, arr_metric_norm, arr_metric_recon, arr_metric_cosine]))
+        data = {
+            "k": arr_ks,
+            "norm": arr_metric_norm,
+            "recon_err": arr_metric_recon,
+            "cossim": arr_metric_cosine,
+        }
+
+        if self._evaluate_acc:
+            arr_metric_acc_wrt_groundtruth = arr_metric_acc_wrt_groundtruth.compute()
+            arr_metric_acc_wrt_original = arr_metric_acc_wrt_original.compute()
+            arr_metric_xent = arr_metric_xent.compute()
+
+            data["acc_wrt_gt"] = arr_metric_acc_wrt_groundtruth
+            data["acc_wrt_ori"] = arr_metric_acc_wrt_original
+            data["xent"] = arr_metric_xent
 
         df = pd.DataFrame(data=data)
         df["d"] = d
+
         return df
