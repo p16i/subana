@@ -21,6 +21,54 @@ if [[ $WITH_DATA -eq 1 ]]; then
 fi
 
 
+# rebuild the container when the dependencies (or its definition) change.
+# remark: the hash of these files is stored next to the image; a mismatch, or a missing image, triggers a rebuild.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONTAINER_DEF="$ROOT_DIR/container/py312.def"
+CONTAINER_SIF="$ROOT_DIR/container/py312.sif"
+CONTAINER_HASH_FILE="$CONTAINER_SIF.hash"
+
+compute_deps_hash() {
+    cat "$ROOT_DIR/pyproject.toml" "$ROOT_DIR/uv.lock" "$CONTAINER_DEF" | sha256sum | cut -d' ' -f1
+}
+
+ensure_container_is_up_to_date() {
+    local expected_hash
+    expected_hash="$(compute_deps_hash)"
+
+    if [[ -f "$CONTAINER_SIF" && -f "$CONTAINER_HASH_FILE" && "$(cat "$CONTAINER_HASH_FILE")" == "$expected_hash" ]]; then
+        return 0
+    fi
+
+    # remark: lock, so that jobs started at the same time don't build the image concurrently.
+    exec 9>"$CONTAINER_SIF.lock"
+    flock 9
+
+    # another job may have rebuilt the image while we were waiting for the lock.
+    if [[ -f "$CONTAINER_SIF" && -f "$CONTAINER_HASH_FILE" && "$(cat "$CONTAINER_HASH_FILE")" == "$expected_hash" ]]; then
+        flock -u 9
+        return 0
+    fi
+
+    echo "pyproject.toml, uv.lock or $(basename "$CONTAINER_DEF") changed (or no image yet): rebuilding $CONTAINER_SIF.." >&2
+
+    # remark: build into a temporary file, so that a failed build keeps the previous image usable.
+    # the definition copies ./pyproject.toml and ./uv.lock, so build from the root of the repo.
+    local tmp_sif="$CONTAINER_SIF.tmp.$$"
+    if ! (cd "$ROOT_DIR" && apptainer build --force $APPTAINER_BUILD_ARGS "$tmp_sif" "$CONTAINER_DEF"); then
+        rm -f "$tmp_sif"
+        flock -u 9
+        echo "error: failed to build $CONTAINER_SIF" >&2
+        exit 1
+    fi
+
+    mv "$tmp_sif" "$CONTAINER_SIF"
+    echo "$expected_hash" > "$CONTAINER_HASH_FILE"
+    flock -u 9
+}
+
+ensure_container_is_up_to_date
+
 apptainer run \
-    --nv ./container/py312.sif \
+    --nv "$CONTAINER_SIF" \
     "$@"
