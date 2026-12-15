@@ -169,7 +169,8 @@ class FunctionalSubspace(Subspace):
 
                 lin = orthogonal(lin)
                 if init_with_pca:
-                    lin.weight.data.copy_(pcas[layer].eigvecs[:, :k].T)
+                    with torch.no_grad():
+                        lin.weight = pcas[layer].eigvecs[:, :k].T.to(device)
 
                 params = list(lin.parameters())
 
