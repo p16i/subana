@@ -39,9 +39,6 @@ class PCA(Basis):
     def Uk(self, k: int) -> torch.Tensor:
         return self.eigvecs[:, :k]
 
-    def create_projector_at_k(self, k: int) -> nn.Module:
-        raise NotImplementedError
-
     @classmethod
     @torch.no_grad()
     def estimate(

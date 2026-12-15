@@ -11,7 +11,7 @@ from subana.estimators import CovarianceEstimator
 REGSITER_BASIS = {}
 
 
-def register_basis(cls):
+def register_basis(cls: type) -> type:
     REGSITER_BASIS[cls.__name__] = cls
     return cls
 
@@ -23,9 +23,6 @@ def get_basis(name: str) -> "Basis":
 
 
 class Basis(ABC):
-    @abstractmethod
-    def create_projector_at_k(self, k: int) -> nn.Module:
-        pass
 
     @classmethod
     @abstractmethod
