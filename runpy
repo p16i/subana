@@ -1,27 +1,10 @@
 #!/bin/bash
 
-export WANDB_DIR=/tmp
-export WANDB_CACHE_DIR=/tmp/.cache/wandb
+# usage: [WITH_DATA=1] ./runpy <command>, e.g., ./runpy pytest tests/
+#
+# 1. (re)build the container if needed; 2. set up the environment of the run; 3. run the command in the container.
 
-export DATA_TEMP_DIR=/tmp
-
-# make result more deterministic
-export CUBLAS_WORKSPACE_CONFIG=:4096:8
-
-export APPTAINER_BINDPATH="/home/space/datasets"
-
-if [[ $WITH_DATA -eq 1 ]]; then
-    if [ ! -f "$DATA_TEMP_DIR/imagenet.sqfs" ]; then
-        echo "copy data.."
-        # time cp ~/datasets/imagenet.sqfs /tmp/
-        # NEW UPDATED LOCATION FOR DATASETS
-        time rsync --progress ~/datasets/imagenet.sqfs $DATA_TEMP_DIR
-    fi
-    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/imagenet.sqfs:/datasets/imagenet:image-src=/"
-fi
-
-
-# rebuild the container when the dependencies (or its definition) change.
+# 1. rebuild the container when the dependencies (or its definition) change.
 # remark: the hash of these files is stored next to the image; a mismatch, or a missing image, triggers a rebuild.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTAINER_DEF="$ROOT_DIR/container/py312.def"
@@ -54,8 +37,11 @@ ensure_container_is_up_to_date() {
 
     # remark: build into a temporary file, so that a failed build keeps the previous image usable.
     # the definition copies ./pyproject.toml and ./uv.lock, so build from the root of the repo.
+    # bind paths are meant for `apptainer run` (see step 2), so ignore any the caller has set: during the build,
+    # apptainer would try to mount them into the image being built, where their destination doesn't exist, and fail.
     local tmp_sif="$CONTAINER_SIF.tmp.$$"
-    if ! (cd "$ROOT_DIR" && apptainer build --force $APPTAINER_BUILD_ARGS "$tmp_sif" "$CONTAINER_DEF"); then
+    if ! (cd "$ROOT_DIR" && env -u APPTAINER_BINDPATH -u APPTAINER_BIND -u SINGULARITY_BINDPATH -u SINGULARITY_BIND \
+        apptainer build --force $APPTAINER_BUILD_ARGS "$tmp_sif" "$CONTAINER_DEF"); then
         rm -f "$tmp_sif"
         flock -u 9
         echo "error: failed to build $CONTAINER_SIF" >&2
@@ -69,6 +55,28 @@ ensure_container_is_up_to_date() {
 
 ensure_container_is_up_to_date
 
+# 2. environment of the run.
+export WANDB_DIR=/tmp
+export WANDB_CACHE_DIR=/tmp/.cache/wandb
+
+export DATA_TEMP_DIR=/tmp
+
+# make result more deterministic
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+
+export APPTAINER_BINDPATH="/home/space/datasets"
+
+if [[ $WITH_DATA -eq 1 ]]; then
+    if [ ! -f "$DATA_TEMP_DIR/imagenet.sqfs" ]; then
+        echo "copy data.."
+        # time cp ~/datasets/imagenet.sqfs /tmp/
+        # NEW UPDATED LOCATION FOR DATASETS
+        time rsync --progress ~/datasets/imagenet.sqfs $DATA_TEMP_DIR
+    fi
+    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/imagenet.sqfs:/datasets/imagenet:image-src=/"
+fi
+
+# 3. run the command in the container.
 apptainer run \
     --nv "$CONTAINER_SIF" \
     "$@"
