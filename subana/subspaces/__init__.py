@@ -1,26 +1,28 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Optional
+from typing import Optional, TypeVar
 
 import torch
 from torch import nn
 
-REGSITER_SUBSPACE : Mapping[str, "Subspace"] = {}
+# remark: maps a class name to the class itself (not an instance).
+REGSITER_SUBSPACE: dict[str, type["Subspace"]] = {}
+
+TSubspace = TypeVar("TSubspace", bound=type["Subspace"])
 
 
-def register_subspace(cls: type) -> type:
+def register_subspace(cls: TSubspace) -> TSubspace:
     REGSITER_SUBSPACE[cls.__name__] = cls
     return cls
 
 
-def get_subspace(name: str) -> "Subspace":
+def get_subspace(name: str) -> type["Subspace"]:
     if name not in REGSITER_SUBSPACE:
-        raise ValueError(f"Subspace {name} is not registered. Available bases: {list(REGSITER_SUBSPACE.keys())}")
+        raise ValueError(f"Subspace {name} is not registered. Available bases: {list(REGSITER_SUBSPACE.keys())}")  # noqa: TRY003
     return REGSITER_SUBSPACE[name]
 
 
 class Subspace(ABC):
-
     @classmethod
     @abstractmethod
     def estimate(
@@ -34,11 +36,11 @@ class Subspace(ABC):
     ) -> Mapping[str, "Subspace"]:
         pass
 
-
     @abstractmethod
     def Uk(self, k: int) -> torch.Tensor:
         # We have this method as an abstract property to ensure that subclasses implement it
         pass
+
 
 # remark: keep this at the bottom (pca.py imports from this module); importing it also registers PCA.
 from subana.subspaces.functional_subspace import FunctionalSubspace  # noqa: E402, F401
