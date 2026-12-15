@@ -119,7 +119,7 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
 
                     if self._evaluate_acc:
                         assert len(batch) > 1, "Batch must contain labels for accuracy evaluation."
-                        y = batch[1].to(device)
+                        y = batch[1]
 
                         yhat = recon_output.argmax(dim=1)
                         original_yhat = output.argmax(dim=1)
