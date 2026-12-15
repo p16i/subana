@@ -101,7 +101,7 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
     assert W is not None
 
     torch.manual_seed(1)
-    x = torch.randn(shape) + 3
+    x = torch.randn(shape) + 1
 
     with torch.no_grad():
         original_output = model(x)
