@@ -18,6 +18,8 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
     def metric_keys(self):
         return ["norm", "recon_err", "cossim"]
 
+    # todo: add centering
+    # todo: no grad
     def evaluate(self, model, layer, dataloader, U, arr_ks, device="cpu", verbose=True):
         d, _ = U.shape
         n = len(arr_ks)
