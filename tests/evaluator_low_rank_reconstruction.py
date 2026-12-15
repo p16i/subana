@@ -18,7 +18,8 @@ class DummyModel(nn.Module):
     def __init__(self, feature_map_shape: tuple[int, ...], num_classes: int) -> None:
         super().__init__()
         self.layer1 = nn.Identity()
-        self.head = nn.Sequential(nn.Flatten(), nn.Linear(int(np.prod(feature_map_shape)), num_classes))
+        output_dim = 5 if num_classes == 0 else num_classes
+        self.head = nn.Sequential(nn.Flatten(), nn.Linear(int(np.prod(feature_map_shape)), output_dim))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out: torch.Tensor = self.head(self.layer1(x))
@@ -39,6 +40,7 @@ def test_reconstruction_error_with_low_rank_projection_evaluator(
     shape_normalizer: Optional[FeatureMapShapeNormalizer],
     num_classes: int,
 ) -> None:
+    n_neighbors = [1, 5]
     # Create dummy data: 10 samples, 4 features, 3 classes
     X = torch.randn(10, *feature_map_shape)  # 4 channels, 8x8 spatial dimensions
     y = torch.randint(0, num_classes, (10,)) if num_classes > 0 else None
@@ -60,7 +62,7 @@ def test_reconstruction_error_with_low_rank_projection_evaluator(
         device="cpu",
     )["layer1"]
 
-    evaluator = ReconstructionErrorWithLowRankProjectionEvaluator(num_classes=num_classes)
+    evaluator = ReconstructionErrorWithLowRankProjectionEvaluator(num_classes=num_classes, n_neighbors=n_neighbors)
 
     df = evaluator.evaluate(
         model,
@@ -73,7 +75,7 @@ def test_reconstruction_error_with_low_rank_projection_evaluator(
 
     assert df.shape[0] == len(arr_ks)
 
-    expected_columns = ["d", "k", "norm", "recon_err", "cossim"]
+    expected_columns = ["d", "k", "norm", "recon_err", "cossim"] + [f"nn_iou@{n}" for n in n_neighbors]
     if num_classes > 0:
         expected_columns += ["acc_wrt_gt", "acc_wrt_ori", "xent"]
 

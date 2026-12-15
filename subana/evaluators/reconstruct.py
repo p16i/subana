@@ -17,17 +17,16 @@ from subana.utils.metrics import ArrayMetric
 
 from .interface import EvaluatorWithLowRankProjection
 
+from sklearn.neighbors import NearestNeighbors
+
 
 # todo: change name to output fideality evaluator
 class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProjection):
-    def __init__(self, num_classes: int = 0, k_for_knn: Sequence[int] = [1, 5, 10]):
+    def __init__(self, num_classes: int = 0, n_neighbors: Sequence[int] = [1, 5, 10]):
 
         self._evaluate_acc = num_classes > 0
 
-        self._metric_keys = ["norm", "recon_err", "cossim"]
-
-        if self._evaluate_acc:
-            self._metric_keys += ["acc", "xent"]
+        self._n_neightbors = n_neighbors
 
     def evaluate(
         self,
@@ -72,6 +71,10 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             device=device,
         )
 
+        if len(self._n_neightbors) > 0:
+            arr_ori_feats = []
+            arr_recon_feats = {k: [] for k in arr_ks}
+
         for batch in tqdm(
             dataloader,
             desc=f"[layer={layer}] evaluating reconstruction error",
@@ -82,6 +85,9 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             x = x.to(device)
 
             output = model(x).detach().cpu()  # Ensure logits are on CPU
+
+            if len(self._n_neightbors) > 0:
+                arr_ori_feats.append(output)
 
             norm = torch.linalg.norm(output, ord=2, dim=1)
             metric_norm.update(norm)
@@ -99,6 +105,9 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
                         )
                     )
                     recon_output = model(x).detach().cpu()
+
+                    if len(self._n_neightbors) > 0:
+                        arr_recon_feats[k].append(recon_output)
 
                     np.testing.assert_equal(len(output), len(recon_output))
 
@@ -125,7 +134,6 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
                 finally:
                     if hook is not None:
                         hook.remove()
-
         # this just make sure we have the same data types
         data: dict[str, Union[Sequence[int], npt.NDArray]] = {
             "k": arr_ks,
@@ -133,6 +141,36 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             "recon_err": arr_metric_recon.compute(),
             "cossim": arr_metric_cosine.compute(),
         }
+
+        if len(self._n_neightbors) > 0:
+            arr_ori_feats = torch.cat(arr_ori_feats, dim=0).numpy()
+
+            largest_k_for_knn = max(self._n_neightbors)
+
+            # todo: cross check whether using largest_k and slice is equivalent to using k_for_knn directly
+            nn_ori = NearestNeighbors(n_neighbors=largest_k_for_knn, algorithm="brute", metric="cosine")
+            nn_ori.fit(arr_ori_feats)
+
+            ori_feat_nn = nn_ori.kneighbors(return_distance=False)
+
+            results = {}
+            for k in arr_ks:
+                arr_recon_feat = torch.cat(arr_recon_feats[k], dim=0).numpy()
+
+                nn_recon = NearestNeighbors(n_neighbors=largest_k_for_knn, algorithm="brute", metric="cosine")
+                nn_recon.fit(arr_recon_feat)
+                recon_feat_nn = nn_recon.kneighbors(return_distance=False)
+
+                for n in self._n_neightbors:
+                    ori_feat_nn_k = ori_feat_nn[:, :n]
+                    recon_feat_nn_k = recon_feat_nn[:, :n]
+                    intersections = np.array([len(set(a) & set(b)) for a, b in zip(ori_feat_nn_k, recon_feat_nn_k)])
+                    iou_at_n = np.mean(intersections / (2 * n - intersections))
+
+                    results[(f"nn_iou@{n}", k)] = iou_at_n
+
+            for n in self._n_neightbors:
+                data[f"nn_iou@{n}"] = [results[(f"nn_iou@{n}", k)] for k in arr_ks]
 
         if self._evaluate_acc:
             data["acc_wrt_gt"] = arr_metric_acc_wrt_groundtruth.compute()
