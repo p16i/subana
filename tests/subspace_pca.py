@@ -5,7 +5,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
-from subana.bases import PCA
+from subana.subspaces import PCA
 
 
 @pytest.mark.parametrize(
