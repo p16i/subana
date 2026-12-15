@@ -32,7 +32,14 @@ def _fh_update_estimator(
 
 @register_subspace
 class PCA(Subspace):
-    def __init__(self, eigvecs: torch.Tensor, eigvals: torch.Tensor, mean: torch.Tensor, is_cov_centered: bool) -> None:
+    def __init__(
+        self,
+        eigvecs: torch.Tensor,
+        eigvals: torch.Tensor,
+        mean: torch.Tensor,
+        is_cov_centered: bool,
+        pre_transform: Optional[nn.Module],
+    ) -> None:
         super().__init__()
 
         self.eigvals = eigvals
@@ -106,9 +113,16 @@ class PCA(Subspace):
                 handle.remove()
 
         bases = {}
-        for layer, estimator in estimators.items():
+        for lix, (layer, estimator) in enumerate(estimators.items()):
             # remark: utils.eigh already sorts by decreasing eigenvalue.
+            pre_transform = pre_transforms[lix] if pre_transforms is not None else None
             eigvals, eigvecs = utils.eigh(estimator.cov)
-            bases[layer] = cls(eigvecs=eigvecs, eigvals=eigvals, mean=estimator.mean, is_cov_centered=estimator._center)
+            bases[layer] = cls(
+                eigvecs=eigvecs,
+                eigvals=eigvals,
+                mean=estimator.mean,
+                is_cov_centered=estimator._center,
+                pre_transform=pre_transform,
+            )
 
         return bases

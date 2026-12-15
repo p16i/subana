@@ -33,7 +33,7 @@ class Subspace(ABC):
         dataloader: torch.utils.data.DataLoader,
         center: bool,
         device: str = "cpu",
-        pre_transform: Optional[nn.Module] = None,
+        pre_transforms: Optional[Sequence[nn.Module]] = None,
     ) -> Mapping[str, "Subspace"]:
         pass
 
