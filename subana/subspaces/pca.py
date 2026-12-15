@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import Any, Optional
 
@@ -17,13 +17,9 @@ def _fh_update_estimator(
     mod: nn.Module,
     inp: tuple[Any, ...],
     out: torch.Tensor,
-    pre_transform: Optional[nn.Module],
     estimator: CovarianceEstimator,
     shape_normalizer: Optional[FeatureMapShapeNormalizer],
 ) -> None:
-    if pre_transform is not None:
-        out = pre_transform(out)
-
     if shape_normalizer is not None:
         out = shape_normalizer.to_cnn_shape(out)
 
@@ -37,15 +33,12 @@ class PCA(Subspace):
         eigvecs: torch.Tensor,
         eigvals: torch.Tensor,
         mean: torch.Tensor,
-        is_cov_centered: bool,
-        pre_transform: Optional[nn.Module],
     ) -> None:
         super().__init__()
 
         self.eigvals = eigvals
         self.eigvecs = eigvecs
         self.mean = mean
-        self.is_cov_centered = is_cov_centered
 
     def Uk(self, k: int) -> torch.Tensor:
         return self.eigvecs[:, :k]
@@ -59,7 +52,7 @@ class PCA(Subspace):
         dataloader: torch.utils.data.DataLoader,
         center: bool,
         device: str = "cpu",
-        pre_transforms: Optional[Sequence[nn.Module]] = None,
+        **kwargs: Mapping[str, Any],
     ) -> dict[str, "PCA"]:
         """Estimate one PCA basis per layer, using a single pass over the data for all layers.
 
@@ -79,11 +72,6 @@ class PCA(Subspace):
         if isinstance(layers, str):
             raise TypeError(f"Expected a sequence of layer names, got the string {layers!r}")  # noqa: TRY003
 
-        if pre_transforms is not None:
-            assert len(pre_transforms) == len(layers), (
-                f"Expected {len(layers)} pre_transforms, got {len(pre_transforms)}"
-            )
-
         estimators = {layer: CovarianceEstimator(center=center) for layer in layers}
 
         # remark: resolving runs the model, so do it before registering any hook.
@@ -94,15 +82,13 @@ class PCA(Subspace):
 
         handles = []
         try:
-            for lix, (layer, estimator) in enumerate(estimators.items()):
-                layer_pre_transform = pre_transforms[lix] if pre_transforms is not None else None
+            for _, (layer, estimator) in enumerate(estimators.items()):
                 # remark: update inside the hook, so that later in-place ops (e.g., ReLU) can't alter the activations.
 
                 fh = partial(
                     _fh_update_estimator,
                     estimator=estimator,
                     shape_normalizer=shape_normalizers[layer],
-                    pre_transform=layer_pre_transform,
                 )
                 handles.append(intercepts.get_module_for_layer(model, layer).register_forward_hook(fh))
 
@@ -113,16 +99,13 @@ class PCA(Subspace):
                 handle.remove()
 
         bases = {}
-        for lix, (layer, estimator) in enumerate(estimators.items()):
+        for _, (layer, estimator) in enumerate(estimators.items()):
             # remark: utils.eigh already sorts by decreasing eigenvalue.
-            pre_transform = pre_transforms[lix] if pre_transforms is not None else None
             eigvals, eigvecs = utils.eigh(estimator.cov)
             bases[layer] = cls(
                 eigvecs=eigvecs,
                 eigvals=eigvals,
-                mean=estimator.mean,
-                is_cov_centered=estimator._center,
-                pre_transform=pre_transform,
+                mean=estimator.mean if center else None,
             )
 
         return bases

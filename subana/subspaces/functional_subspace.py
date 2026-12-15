@@ -13,7 +13,26 @@ from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormal
 from subana.subspaces import Subspace, register_subspace
 from subana.subspaces.pca import PCA
 
-import numpy as np
+
+def _parse_kwargs(
+    kwargs: Mapping[str, Any],
+) -> tuple[Mapping[str, Sequence[int]], Callable[[torch.Tensor, torch.Tensor], torch.Tensor], bool, float, int]:
+    # remark: Mapping is read-only, so pop from a copy; this also leaves the caller's kwargs untouched.
+    options = dict(kwargs)
+    arr_ks: Optional[Mapping[str, Sequence[int]]] = options.pop("arr_ks", None)
+    if arr_ks is None:
+        raise ValueError("arr_ks is required, e.g., {'layer1': [1, 8, 32]}")  # noqa: TRY003
+
+    loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = options.pop("loss_fn", nn.functional.mse_loss)
+    init_with_pca: bool = options.pop("init_with_pca", True)
+    lr: float = options.pop("lr", 0.001)
+    n_epochs: int = options.pop("n_epochs", 10)
+
+    if options:
+        # remark: a misspelled option would otherwise be ignored silently.
+        raise TypeError(f"Unexpected keyword arguments: {sorted(options)}")  # noqa: TRY003
+
+    return arr_ks, loss_fn, init_with_pca, lr, n_epochs
 
 
 def fh(
@@ -66,7 +85,7 @@ class FunctionalSubspace(Subspace):
         - https://arxiv.org/abs/2609.40127
     """
 
-    def __init__(self, mean: torch.Tensor, arr_eigvecs: Mapping[int, torch.Tensor], is_centered: bool) -> None:
+    def __init__(self, mean: torch.Tensor, arr_eigvecs: Mapping[int, torch.Tensor]) -> None:
         """
         Args:
             mean (torch.Tensor): (d,) mean of the layer's activations.
@@ -78,7 +97,6 @@ class FunctionalSubspace(Subspace):
 
         self.mean = mean
         self.arr_eigvecs = arr_eigvecs
-        self.is_centered = is_centered
 
     def Uk(self, k: int) -> torch.Tensor:
         """
@@ -97,11 +115,7 @@ class FunctionalSubspace(Subspace):
         dataloader: torch.utils.data.DataLoader,
         center: bool,
         device: str = "cpu",
-        arr_ks: Optional[Mapping[str, Sequence[int]]] = None,
-        loss_fn: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = nn.functional.mse_loss,
-        init_with_pca: bool = True,
-        lr: float = 0.001,
-        n_epochs: int = 10,
+        **kwargs: Mapping[str, Any],
     ) -> dict[str, "FunctionalSubspace"]:
         """Learn, for each layer and each k, the k-dimensional subspace that minimizes
         loss_fn(output with the layer projected onto the subspace, original output).
@@ -115,6 +129,7 @@ class FunctionalSubspace(Subspace):
             dataloader (DataLoader): the first item in each batch is used as input to the model.
             center (bool): whether to subtract the mean of the activations before projecting.
             device (str): device to which the inputs are moved.
+            **kwargs: the options below.
             arr_ks (Mapping[str, Sequence[int]]): the dimensions k to learn a subspace for, per layer. Required.
             loss_fn (Callable): compares the approximated output with the original one.
             lr (float): learning rate of Adam.
@@ -125,18 +140,20 @@ class FunctionalSubspace(Subspace):
         """
         if isinstance(layers, str):
             raise TypeError(f"Expected a sequence of layer names, got the string {layers!r}")  # noqa: TRY003
-        if arr_ks is None:
-            raise ValueError("arr_ks is required, e.g., {'layer1': [1, 8, 32]}")  # noqa: TRY003
+
+        arr_ks, loss_fn, init_with_pca, lr, n_epochs = _parse_kwargs(kwargs)
 
         # remark: the mean is a by-product of PCA; it is computed with a single pass for all layers.
         pcas = PCA.estimate(model, layers, dataloader, center, device)
 
         _layer_Uk: dict[tuple[str, int], torch.Tensor] = {}
 
+        _layer_mean: dict[str, torch.Tensor] = {
+            layer: pcas[layer].mean.to(device) if center else None for layer in layers
+        }
 
-
-        for layer in layers:
-            mean = pcas[layer].mean.to(device) if center else None
+        for lix, layer in enumerate(layers):
+            mean = _layer_mean[layer]
             d = pcas[layer].eigvecs.shape[0]
 
             _, shape_normalizer = resolve_shape_normalizer(model, layer, dataloader, device=device)
@@ -148,7 +165,7 @@ class FunctionalSubspace(Subspace):
                     raise ValueError(f"Expected 1 <= k <= {d} for layer {layer}, got k={k}")  # noqa: TRY003
 
                 # remark: the rows of lin.weight, i.e., the columns of Uk, are kept orthonormal.
-                lin = nn.Linear(d, k, bias=False)
+                lin: nn.Module = nn.Linear(d, k, bias=False)
                 lin = lin.to(device)
 
                 lin = orthogonal(lin)
@@ -197,6 +214,9 @@ class FunctionalSubspace(Subspace):
         for layer in layers:
             arr_Uk = {k: _layer_Uk[(layer, k)] for k in arr_ks[layer]}
 
-            _subspace[layer] = cls(mean=pcas[layer].mean, arr_eigvecs=arr_Uk, is_centered=center)
+            _subspace[layer] = cls(
+                mean=_layer_mean[layer],
+                arr_eigvecs=arr_Uk,
+            )
 
         return _subspace

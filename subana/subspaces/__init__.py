@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Optional, TypeVar
+from typing import Any, Optional, TypeVar
 
 import torch
 from torch import nn
@@ -32,7 +32,7 @@ class Subspace(ABC):
         dataloader: torch.utils.data.DataLoader,
         center: bool,
         device: str = "cpu",
-        pre_transforms: Optional[Sequence[nn.Module]] = None,
+        **kwargs: Mapping[str, Any],
     ) -> Mapping[str, "Subspace"]:
         pass
 

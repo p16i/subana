@@ -22,6 +22,25 @@ class FeatureLinear(nn.Module):
         return x @ self.W.T
 
 
+class SubtractionPreTransform(nn.Module):
+    """Subtract a fixed vector from the activations."""
+
+    def __init__(self, v: torch.Tensor, input_shape: tuple) -> None:
+        super().__init__()
+
+        if len(input_shape) == 4:
+            v = v.view(1, -1, 1, 1)
+        elif len(input_shape) == 3:
+            v = v.view(1, -1, 1)
+        elif len(input_shape) == 2:
+            v = v.view(1, -1)
+
+        self.v = v
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x - self.v
+
+
 def make_model(d: int, rank: int, identity_head: bool = False) -> tuple[nn.Module, Optional[torch.Tensor]]:
     """Return a model whose head follows `layer1`, together with the head's weight (None for an identity head).
 
@@ -90,7 +109,14 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
     dl = DataLoader(TensorDataset(x), batch_size=32)
 
     subspaces = FunctionalSubspace.estimate(
-        model, ["layer1"], dl, center=center, arr_ks={"layer1": [rank, d]}, lr=0.01, n_epochs=100, init_with_pca=init_with_pca
+        model,
+        ["layer1"],
+        dl,
+        center=center,
+        arr_ks={"layer1": [rank, d]},
+        lr=0.01,
+        n_epochs=100,
+        init_with_pca=init_with_pca,
     )
     subspace = subspaces["layer1"]
 
@@ -104,8 +130,12 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
         np.testing.assert_allclose((Uk.T @ Uk).numpy(), np.eye(k), atol=1e-4)
 
     np.testing.assert_allclose(projector(subspace.Uk(rank)), projector(expected), atol=1e-2)
-    np.testing.assert_allclose(subspace.mean.numpy(), to_features_last(x).mean(0).numpy(), atol=1e-4)
-    assert subspace.is_centered == center
+    if center:
+        expected_mean = to_features_last(x).mean(0).numpy()
+
+        np.testing.assert_allclose(subspace.mean.numpy(), expected_mean, atol=1e-4)
+    else:
+        assert subspace.mean is None
 
     assert_model_untouched(model, x, original_output)
 
@@ -145,8 +175,8 @@ def test_functional_subspace_recovers_pca_with_identity_head(center: bool, shape
     for k in arr_ks:
         np.testing.assert_allclose(projector(subspace.Uk(k)), projector(expected[:, :k]), atol=1e-2)
 
-    np.testing.assert_allclose(subspace.mean.numpy(), mean.numpy(), atol=1e-4)
-    assert subspace.is_centered == center
+    if center:
+        np.testing.assert_allclose(subspace.mean.numpy(), mean.numpy(), atol=1e-4)
 
     assert_model_untouched(model, x, original_output)
 

@@ -22,11 +22,8 @@ class SubtractionPreTransform(torch.nn.Module):
         return x - self.v
 
 
-@pytest.mark.parametrize(
-    "center", [True, False]
-)
-@pytest.mark.parametrize("use_pre_transform", [True, False])
-def test_pca_2layer_mlp_estimation(center: bool, use_pre_transform: bool) -> None:
+@pytest.mark.parametrize("center", [True, False])
+def test_pca_2layer_mlp_estimation(center: bool) -> None:
     torch.manual_seed(1)
 
     model = torch.nn.Sequential(
@@ -48,36 +45,27 @@ def test_pca_2layer_mlp_estimation(center: bool, use_pre_transform: bool) -> Non
     # get output at relu1 and relu2 layers
     layers = ["relu1", "relu2"]
 
-    pre_transforms: Optional[Sequence[nn.Module]] = (
-        [
-            SubtractionPreTransform(torch.randn(1, 32)),
-            SubtractionPreTransform(torch.randn(1, 10)),
-        ]
-        if use_pre_transform
-        else None
-    )
-
-    pca = PCA.estimate(
-        model=model, layers=layers, dataloader=dataloader, center=center, device="cpu", pre_transforms=pre_transforms
-    )
+    pca = PCA.estimate(model=model, layers=layers, dataloader=dataloader, center=center, device="cpu")
 
     assert list(pca) == layers
 
     with torch.no_grad():
         expected_outputs = {"relu1": model[:2](x), "relu2": model[:4](x)}
 
-        if pre_transforms is not None:
-            expected_outputs["relu1"] = pre_transforms[0](expected_outputs["relu1"])
-            expected_outputs["relu2"] = pre_transforms[1](expected_outputs["relu2"])
-
     for layer, output in expected_outputs.items():
         basis = pca[layer]
         d = output.shape[1]
 
+        output_mean = output.mean(dim=0)
+
+        if center:
+            np.testing.assert_allclose(basis.mean.numpy(), output_mean, atol=1e-5)
+        else:
+            assert basis.mean is None
+
+        output = output - output_mean if center else output
+
         # ground truth from the SVD of the activations: cov = V diag(s^2 / N) V^T
-
-        output = output - output.mean(dim=0) if center else output
-
         _, s, Vt = np.linalg.svd(output.double().numpy(), full_matrices=False)
         expected_eigvals = s**2 / N
         scale = expected_eigvals[0]
