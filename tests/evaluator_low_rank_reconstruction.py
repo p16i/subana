@@ -1,3 +1,5 @@
+from typing import Optional
+
 import numpy as np
 import pytest
 import torch
@@ -8,6 +10,7 @@ from subana.evaluators import (
     ReconstructionErrorWithLowRankProjectionEvaluator,
 )
 from subana.feature_map_shape_normalizers import ViTFeatureMapShapeNormalizer
+from subana.feature_map_shape_normalizers.interface import FeatureMapShapeNormalizer
 from subana.subspaces import PCA
 
 
@@ -18,7 +21,9 @@ class DummyModel(nn.Module):
         self.head = nn.Sequential(nn.Flatten(), nn.Linear(int(np.prod(feature_map_shape)), num_classes))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.head(self.layer1(x))
+        out: torch.Tensor = self.head(self.layer1(x))
+        return out
+
 
 @pytest.mark.parametrize(
     "feature_map_shape,d,shape_normalizer",
@@ -28,7 +33,12 @@ class DummyModel(nn.Module):
     ],
 )
 @pytest.mark.parametrize("num_classes", [0, 8])
-def test_reconstruction_error_with_low_rank_projection_evaluator(feature_map_shape, d, shape_normalizer, num_classes):
+def test_reconstruction_error_with_low_rank_projection_evaluator(
+    feature_map_shape: tuple[int, ...],
+    d: int,
+    shape_normalizer: Optional[FeatureMapShapeNormalizer],
+    num_classes: int,
+) -> None:
     # Create dummy data: 10 samples, 4 features, 3 classes
     X = torch.randn(10, *feature_map_shape)  # 4 channels, 8x8 spatial dimensions
     y = torch.randint(0, num_classes, (10,)) if num_classes > 0 else None
@@ -38,7 +48,7 @@ def test_reconstruction_error_with_low_rank_projection_evaluator(feature_map_sha
     dataloader = DataLoader(dataset, batch_size=5)
 
     # Dummy projection matrix: identity (no projection)
-    arr_ks = np.array([1, 2, 4, 8])  # test for k=2 and k=4
+    arr_ks = [1, 2, 4, 8]  # test for k=2 and k=4
 
     model = DummyModel(feature_map_shape, num_classes).eval()
 
