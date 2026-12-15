@@ -17,9 +17,13 @@ def _fh_update_estimator(
     mod: nn.Module,
     inp: tuple[Any, ...],
     out: torch.Tensor,
+    pre_transform: Optional[nn.Module],
     estimator: CovarianceEstimator,
     shape_normalizer: Optional[FeatureMapShapeNormalizer],
 ) -> None:
+    if pre_transform is not None:
+        out = pre_transform(out)
+
     if shape_normalizer is not None:
         out = shape_normalizer.to_cnn_shape(out)
 
@@ -48,6 +52,7 @@ class PCA(Subspace):
         dataloader: torch.utils.data.DataLoader,
         center: bool,
         device: str = "cpu",
+        pre_transforms: Optional[Sequence[nn.Module]] = None,
     ) -> dict[str, "PCA"]:
         """Estimate one PCA basis per layer, using a single pass over the data for all layers.
 
@@ -59,12 +64,18 @@ class PCA(Subspace):
             dataloader (DataLoader): the first item in each batch is used as input to the model.
             center (bool): whether to subtract the mean.
             device (str): device to which the inputs are moved.
+            pre_transform (Optional[Sequence[nn.Module]]): applied to the activations before estimating the covariance.
 
         Returns:
             dict[str, PCA]: mapping from layer name to its basis.
         """
         if isinstance(layers, str):
             raise TypeError(f"Expected a sequence of layer names, got the string {layers!r}")  # noqa: TRY003
+
+        if pre_transforms is not None:
+            assert len(pre_transforms) == len(layers), (
+                f"Expected {len(layers)} pre_transforms, got {len(pre_transforms)}"
+            )
 
         estimators = {layer: CovarianceEstimator(center=center) for layer in layers}
 
@@ -76,9 +87,16 @@ class PCA(Subspace):
 
         handles = []
         try:
-            for layer, estimator in estimators.items():
+            for lix, (layer, estimator) in enumerate(estimators.items()):
+                layer_pre_transform = pre_transforms[lix] if pre_transforms is not None else None
                 # remark: update inside the hook, so that later in-place ops (e.g., ReLU) can't alter the activations.
-                fh = partial(_fh_update_estimator, estimator=estimator, shape_normalizer=shape_normalizers[layer])
+
+                fh = partial(
+                    _fh_update_estimator,
+                    estimator=estimator,
+                    shape_normalizer=shape_normalizers[layer],
+                    pre_transform=layer_pre_transform,
+                )
                 handles.append(intercepts.get_module_for_layer(model, layer).register_forward_hook(fh))
 
             for batch in tqdm(dataloader, desc="estimating PCA bases"):
