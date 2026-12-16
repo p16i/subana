@@ -1,4 +1,4 @@
-import typing
+from typing import Optional, Union
 
 import torch
 
@@ -8,13 +8,13 @@ from subana import utils
 class CovarianceEstimator:
     """Batch-wisee covariance matrix estimator."""
 
-    def __init__(self, center: bool = False):
-        # remark: whether we center the covariance or not depends on whether we provide a mean or not.
+    def __init__(self, center: Union[bool, torch.Tensor] = False):
         self._center = center
 
-        self._mean: typing.Optional[torch.Tensor] = None
+        self._external_mean = center if isinstance(center, torch.Tensor) else None
+        self._internal_mean: Optional[torch.Tensor] = None
 
-        self._cov_mat: typing.Optional[torch.Tensor] = None
+        self._cov_mat: Optional[torch.Tensor] = None
         self._N = 0
 
     @torch.no_grad()
@@ -30,29 +30,32 @@ class CovarianceEstimator:
         # remark: we use cpu here to avoid memory issues when d is large.
         curr_mat = (x.T @ x).cpu() / N
 
-        if self._cov_mat is None or self._mean is None:
+        if self._cov_mat is None or self._internal_mean is None:
             self._cov_mat = curr_mat
-            self._mean = x.mean(dim=0).cpu()
+            self._internal_mean = x.mean(dim=0).cpu()
             self._N = N
         else:
             denom = self.N + N
             self._cov_mat = ((self.N * self._cov_mat) + (N * curr_mat)) / denom
-            self._mean = ((self.N * self._mean) + (N * x.mean(dim=0).cpu())) / denom
+            self._internal_mean = ((self.N * self._internal_mean) + (N * x.mean(dim=0).cpu())) / denom
             self._N = denom
 
     @property
     def cov(self) -> torch.Tensor:
 
-        cov_mat, mean = self._get_fitted()
+        cov_mat, center = self._get_fitted()
 
-        # remark: this might lead to numerical issues (e.g., negative eigenvalues due to catastrophic cancellation)
-        if self._center:
-            return cov_mat - torch.outer(mean, mean)
+        if center is not None:
+            m = self._internal_mean
+            assert m is not None  # remark: guaranteed by _get_fitted(); narrows the type for mypy.
+
+            # remark: this might lead to numerical issues (e.g., negative eigenvalues due to catastrophic cancellation)
+            cov_mat = cov_mat - torch.outer(center, m) - torch.outer(m, center) + torch.outer(center, center)
 
         return cov_mat
 
     @property
-    def mean(self) -> torch.Tensor:
+    def mean(self) -> Optional[torch.Tensor]:
         _, mean = self._get_fitted()
         return mean
 
@@ -60,8 +63,14 @@ class CovarianceEstimator:
     def N(self) -> int:
         return self._N
 
-    def _get_fitted(self) -> tuple[torch.Tensor, torch.Tensor]:
-        if self._cov_mat is None or self._mean is None:
+    def _get_fitted(self) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
+        if self._cov_mat is None or self._internal_mean is None:
             raise ValueError("The estimator is not yet fitted.")  # noqa: TRY003
 
-        return self._cov_mat, self._mean
+        mean: Optional[torch.Tensor] = None
+        if isinstance(self._center, torch.Tensor):
+            mean = self._center
+        elif isinstance(self._center, bool) and self._center:
+            mean = self._internal_mean
+
+        return self._cov_mat, mean
