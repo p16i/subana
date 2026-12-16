@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from functools import partial
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 import torch
 from torch import nn
@@ -33,7 +33,7 @@ class PCA(Subspace):
         layer: str,
         eigvecs: torch.Tensor,
         eigvals: torch.Tensor,
-        mean: torch.Tensor,
+        mean: Optional[torch.Tensor],
     ) -> None:
         super().__init__()
 
@@ -53,7 +53,7 @@ class PCA(Subspace):
         model: nn.Module,
         layers: Sequence[str],
         dataloader: torch.utils.data.DataLoader,
-        center: bool,
+        center: Union[bool, Mapping[str, torch.Tensor]],
         device: str = "cpu",
         **kwargs: Mapping[str, Any],
     ) -> dict[str, "PCA"]:
@@ -65,7 +65,7 @@ class PCA(Subspace):
             model (nn.Module): model to extract the activations from.
             layers (Sequence[str]): names of the layers, e.g., ("layer1", "blocks.0").
             dataloader (DataLoader): the first item in each batch is used as input to the model.
-            center (bool): whether to subtract the mean.
+            mean (bool|torch.Tensor): whether to subtract the mean.
             device (str): device to which the inputs are moved.
             pre_transform (Optional[Sequence[nn.Module]]): applied to the activations before estimating the covariance.
 
@@ -75,7 +75,10 @@ class PCA(Subspace):
         if isinstance(layers, str):
             raise TypeError(f"Expected a sequence of layer names, got the string {layers!r}")  # noqa: TRY003
 
-        estimators = {layer: CovarianceEstimator(center=center) for layer in layers}
+        layer_center = dict.fromkeys(layers, center) if isinstance(center, bool) else center
+
+        estimators = {layer: CovarianceEstimator(center=layer_center[layer]) for layer in layers}
+
 
         # remark: resolving runs the model, so do it before registering any hook.
         shape_normalizers = {
@@ -105,11 +108,7 @@ class PCA(Subspace):
         for _, (layer, estimator) in enumerate(estimators.items()):
             # remark: utils.eigh already sorts by decreasing eigenvalue.
             eigvals, eigvecs = utils.eigh(estimator.cov)
-            bases[layer] = cls(
-                layer=layer,
-                eigvecs=eigvecs,
-                eigvals=eigvals,
-                mean=estimator.mean if center else None,
-            )
+            bases[layer] = cls(layer=layer, eigvecs=eigvecs, eigvals=eigvals, mean=estimator.mean)
 
         return bases
+

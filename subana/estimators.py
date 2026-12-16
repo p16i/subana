@@ -9,7 +9,10 @@ class CovarianceEstimator:
     """Batch-wisee covariance matrix estimator."""
 
     def __init__(self, center: Union[bool, torch.Tensor] = False):
+        assert isinstance(center, bool) or isinstance(center, torch.Tensor)
+
         self._center = center
+
 
         self._external_mean = center if isinstance(center, torch.Tensor) else None
         self._internal_mean: Optional[torch.Tensor] = None

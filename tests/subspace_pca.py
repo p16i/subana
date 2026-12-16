@@ -22,7 +22,10 @@ class SubtractionPreTransform(torch.nn.Module):
         return x - self.v
 
 
-@pytest.mark.parametrize("center", [True, False])
+@pytest.mark.parametrize(
+    "center",
+    [True, False, {"relu1": torch.randint(0, 5, size=(32,)).float(), "relu2": torch.randint(0, 5, size=(10,)).float()}],
+)
 def test_pca_2layer_mlp_estimation(center: bool) -> None:
     torch.manual_seed(1)
 
@@ -52,20 +55,31 @@ def test_pca_2layer_mlp_estimation(center: bool) -> None:
     with torch.no_grad():
         expected_outputs = {"relu1": model[:2](x), "relu2": model[:4](x)}
 
+    if isinstance(center, bool):
+        center = dict.fromkeys(["relu1", "relu2"], center)
+
     for layer, output in expected_outputs.items():
         basis = pca[layer]
+
+        layer_center = center[layer]
 
         assert basis.layer == layer
         d = output.shape[1]
 
         output_mean = output.mean(dim=0)
 
-        if center:
-            np.testing.assert_allclose(basis._mean.numpy(), output_mean, atol=1e-5)
+        if isinstance(layer_center, bool):
+            expected_mean = output_mean if layer_center else None
         else:
-            assert basis._mean is None
+            expected_mean = layer_center
 
-        output = output - output_mean if center else output
+        if isinstance(layer_center, bool) and not layer_center:
+            assert basis._mean is None
+        else:
+            assert isinstance(basis._mean, torch.Tensor)
+            np.testing.assert_allclose(basis._mean.numpy(), expected_mean, atol=1e-5)
+
+        output = output - expected_mean if expected_mean is not None else output
 
         # ground truth from the SVD of the activations: cov = V diag(s^2 / N) V^T
         _, s, Vt = np.linalg.svd(output.double().numpy(), full_matrices=False)
