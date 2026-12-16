@@ -69,7 +69,8 @@ def forward_with_forward_hook(
     model: nn.Module,
     layer: str,
     x: torch.Tensor,
-    forward_hook: typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], None],
+    # remark: a hook that returns a tensor replaces the layer's output, e.g., construct_fh_with_projection's.
+    forward_hook: typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], typing.Optional[torch.Tensor]],
 ) -> torch.Tensor:
     handle = None
     try:

@@ -208,6 +208,67 @@ def test_intercept():
             hook.remove()
 
 
+def make_mlp() -> nn.Sequential:
+    torch.manual_seed(0)
+    return nn.Sequential(
+        OrderedDict([
+            ("lin1", nn.Linear(10, 20)),
+            ("act1", nn.ReLU()),
+            ("lin2", nn.Linear(20, 5)),
+        ])
+    ).eval()
+
+
+@torch.no_grad()
+def test_forward_with_forward_hook_observes_the_layer() -> None:
+    model = make_mlp()
+    x = torch.randn(3, 10)
+
+    seen = []
+    output = intercepts.forward_with_forward_hook(
+        model, layer="act1", x=x, forward_hook=lambda mod, inp, out: seen.append(out)
+    )
+
+    # a hook that returns None leaves the output unchanged, and sees the layer's output
+    np.testing.assert_allclose(output.numpy(), model(x).numpy())
+    assert len(seen) == 1
+    np.testing.assert_allclose(seen[0].numpy(), model[:2](x).numpy())
+
+
+@torch.no_grad()
+def test_forward_with_forward_hook_replaces_the_layer_output() -> None:
+    model = make_mlp()
+    x = torch.randn(3, 10)
+
+    output = intercepts.forward_with_forward_hook(
+        model, layer="act1", x=x, forward_hook=lambda mod, inp, out: torch.zeros_like(out)
+    )
+
+    # with act1's output set to zero, only lin2's bias remains
+    lin2 = model.get_submodule("lin2")
+    assert isinstance(lin2, nn.Linear)
+    np.testing.assert_allclose(output.numpy(), lin2.bias.expand(3, -1).numpy())
+
+
+@torch.no_grad()
+def test_forward_with_forward_hook_removes_the_hook() -> None:
+    model = make_mlp()
+    x = torch.randn(3, 10)
+
+    act1 = model.get_submodule("act1")
+
+    intercepts.forward_with_forward_hook(model, layer="act1", x=x, forward_hook=lambda mod, inp, out: None)
+    assert not act1._forward_hooks
+
+    # also when the forward pass fails
+    def failing_hook(mod: nn.Module, inp: tuple, out: torch.Tensor) -> None:
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        intercepts.forward_with_forward_hook(model, layer="act1", x=x, forward_hook=failing_hook)
+    assert not act1._forward_hooks
+
+
 @pytest.mark.parametrize(
     "model,inp,layer,expecteted_shape",
     [
