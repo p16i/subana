@@ -51,12 +51,12 @@ class RandomSubspace(Subspace):
         dataloader: torch.utils.data.DataLoader,
         center: Union[bool, Mapping[str, torch.Tensor]],
         device: str = "cpu",
-        seed: int = 0,
         **kwargs: Mapping[str, Any],
     ) -> dict[str, "RandomSubspace"]:
         """Estimate one random basis per layer, using a single pass over the data.
 
         The model is used as is: move it to ``device`` and call ``model.eval()`` beforehand.
+        Call ``torch.manual_seed`` before estimating to make the generated bases reproducible.
         """
         if isinstance(layers, str):
             raise TypeError(f"Expected a sequence of layer names, got the string {layers!r}")  # noqa: TRY003
@@ -86,9 +86,10 @@ class RandomSubspace(Subspace):
                 handle.remove()
 
         bases = {}
-        for index, (layer, estimator) in enumerate(estimators.items()):
+        for layer, estimator in estimators.items():
             d = estimator.cov.shape[0]
-            eigvecs = utils.get_random_orthogonal_matrix(d=d, seed=seed + index)
+            seed = int(torch.randint(0, 2**32, ()).item())
+            eigvecs = utils.get_random_orthogonal_matrix(d=d, seed=seed)
             bases[layer] = cls(layer=layer, eigvecs=eigvecs, mean=estimator.mean)
 
         return bases

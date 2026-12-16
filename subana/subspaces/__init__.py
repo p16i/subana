@@ -54,6 +54,7 @@ class Subspace(ABC):
         return self._mean
 
 
-# remark: keep this at the bottom (pca.py imports from this module); importing it also registers PCA.
+# remark: keep these imports at the bottom; the modules import from this module and register their subspaces.
 from subana.subspaces.functional_subspace import FunctionalSubspace  # noqa: E402, F401
 from subana.subspaces.pca import PCA  # noqa: E402, F401
+from subana.subspaces.random import RandomSubspace  # noqa: E402, F401
