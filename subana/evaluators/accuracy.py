@@ -13,9 +13,17 @@ from subana.utils.metrics import ArrayMetric
 from .interface import EvaluatorWithLowRankProjection
 
 
+class ObsoleteError(RuntimeError):
+    """Raised when using an API that is no longer supported."""
+
+
 class AccuracyWithLowRankProjectionEvaluator(EvaluatorWithLowRankProjection):
     def __init__(self, num_classes: int):
-        self.num_classes = num_classes
+        raise ObsoleteError(  # noqa: TRY003
+            "AccuracyWithLowRankProjectionEvaluator is obsolete and need to be revised: use "
+            "ReconstructionErrorWithLowRankProjectionEvaluator(num_classes=...), "
+            "which reports the accuracy (acc_wrt_gt, acc_wrt_ori) and the cross-entropy (xent) for each k."
+        )
 
     @property
     def metric_keys(self):
