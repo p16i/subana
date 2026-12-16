@@ -6,7 +6,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from subana.subspaces import PCA, FunctionalSubspace
+from subana.subspaces import FunctionalSubspace, PCA, RandomSubspace
 
 
 def make_model() -> nn.Sequential:
@@ -25,7 +25,7 @@ def make_model() -> nn.Sequential:
 
 @pytest.mark.parametrize("batch_size", [7, 100])
 def test_same_mean(batch_size: int) -> None:
-    """PCA and the functional subspace with center=True use the mean of each layer's activations."""
+    """Subspaces with center=True use the mean of each layer's activations."""
     model = make_model()
     layers = ["relu1", "relu2"]
 
@@ -34,6 +34,7 @@ def test_same_mean(batch_size: int) -> None:
     dl = DataLoader(TensorDataset(x), batch_size=batch_size)
 
     pcas = PCA.estimate(model, layers, dl, center=True)
+    random_subspaces = RandomSubspace.estimate(model, layers, dl, center=True)
     functionals = FunctionalSubspace.estimate(
         model, layers, dl, center=True, arr_ks={layer: [2] for layer in layers}, n_epochs=1
     )
@@ -42,9 +43,13 @@ def test_same_mean(batch_size: int) -> None:
         expected_means = {"relu1": model[:2](x).mean(0), "relu2": model[:4](x).mean(0)}
 
     for layer in layers:
-        pca_mean, functional_mean = pcas[layer]._mean, functionals[layer]._mean
+        pca_mean = pcas[layer]._mean
+        random_mean = random_subspaces[layer]._mean
+        functional_mean = functionals[layer]._mean
         assert pca_mean is not None
+        assert random_mean is not None
         assert functional_mean is not None
 
         np.testing.assert_allclose(pca_mean.numpy(), expected_means[layer].numpy(), atol=1e-5)
+        np.testing.assert_allclose(random_mean.numpy(), pca_mean.numpy(), atol=1e-6)
         np.testing.assert_allclose(functional_mean.numpy(), pca_mean.numpy(), atol=1e-6)
