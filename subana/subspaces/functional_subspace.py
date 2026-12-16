@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
-from typing import Any, Optional, cast
+from typing import Any, Optional, Union, cast
 
 import torch
 from torch import nn
@@ -80,12 +80,12 @@ class FunctionalSubspace(Subspace):
     A functional subspace: for each k, the k-dimensional subspace of a layer's activations that best preserves
     the model's output, learned by gradient descent.
 
-    Ref:
+    Related works:
         - https://openreview.net/forum?id=39z0zPZ0AvB
         - https://arxiv.org/abs/2609.40127
     """
 
-    def __init__(self, layer: str, mean: torch.Tensor, arr_eigvecs: Mapping[int, torch.Tensor]) -> None:
+    def __init__(self, layer: str, mean: Optional[torch.Tensor], arr_eigvecs: Mapping[int, torch.Tensor]) -> None:
         """
         Args:
             mean (torch.Tensor): (d,) mean of the layer's activations.
@@ -115,7 +115,7 @@ class FunctionalSubspace(Subspace):
         model: nn.Module,
         layers: Sequence[str],
         dataloader: torch.utils.data.DataLoader,
-        center: bool,
+        center: Union[bool, Mapping[str, torch.Tensor]],
         device: str = "cpu",
         **kwargs: Mapping[str, Any],
     ) -> dict[str, "FunctionalSubspace"]:
@@ -148,11 +148,14 @@ class FunctionalSubspace(Subspace):
         # remark: the mean is a by-product of PCA; it is computed with a single pass for all layers.
         pcas = PCA.estimate(model, layers, dataloader, center, device)
 
+
         _layer_Uk: dict[tuple[str, int], torch.Tensor] = {}
 
-        _layer_mean: dict[str, torch.Tensor] = {
-            layer: pcas[layer]._mean.to(device) if center else None for layer in layers
-        }
+        _layer_mean: dict[str, torch.Tensor | None] = {}
+
+        for layer in layers:
+            _mean = pcas[layer]._mean
+            _layer_mean[layer] = _mean.to(device) if _mean is not None else None
 
         for _, layer in enumerate(layers):
             mean = _layer_mean[layer]
@@ -207,7 +210,7 @@ class FunctionalSubspace(Subspace):
 
                 with torch.no_grad():
                     Uk = _get_Uk(lin).detach().clone()
-                assert Uk.shape == (d, k)  # noqa: S101
+                assert Uk.shape == (d, k)
 
                 _layer_Uk[(layer, k)] = Uk
 
