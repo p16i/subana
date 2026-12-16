@@ -30,7 +30,7 @@ class Subspace(ABC):
         model: nn.Module,
         layers: Sequence[str],
         dataloader: torch.utils.data.DataLoader,
-        center: Union[bool, torch.Tensor],
+        center: Union[bool, Mapping[str, torch.Tensor]],
         device: str = "cpu",
         **kwargs: Mapping[str, Any],
     ) -> Mapping[str, "Subspace"]:
