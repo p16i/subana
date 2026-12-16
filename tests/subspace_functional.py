@@ -189,7 +189,7 @@ def test_functional_subspace_recovers_pca_with_identity_head(
 
     # the loss is E||(I - P)(x - mean)||^2, which the top eigenvectors of the second moment around the mean minimize
     flattened_x = to_features_last(x)
-    if isinstance(center, bool):
+    if isinstance(center, bool):  # noqa: SIM108
         mean = flattened_x.mean(0) if center else None
     else:
         mean = center["layer1"]
