@@ -108,6 +108,7 @@ EXTERNAL_CENTER = {"layer1": torch.randint(0, 10, size=(12,), generator=torch.Ge
 )
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
 @pytest.mark.parametrize("init_with_pca", [False, True])
+@pytest.mark.slow
 def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[int, ...], init_with_pca: bool) -> None:
     d, rank = 12, 2
     model, W = make_model(d, rank)
@@ -166,6 +167,7 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
 
 @pytest.mark.parametrize("center", [False, True, EXTERNAL_CENTER])
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
+@pytest.mark.slow
 def test_functional_subspace_recovers_pca_with_identity_head(
     center: Union[bool, Mapping[str, torch.Tensor]], shape: tuple[int, ...]
 ) -> None:
