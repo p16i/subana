@@ -88,6 +88,7 @@ class RandomSubspace(Subspace):
         bases = {}
         for layer, estimator in estimators.items():
             d = estimator.cov.shape[0]
+            # todo: get seed from kwargs[seed], per_layer_seeds np.randint(0, 2**32, len(layers))
             seed = int(torch.randint(0, 2**32, ()).item())
             eigvecs = utils.get_random_orthogonal_matrix(d=d, seed=seed)
             bases[layer] = cls(layer=layer, eigvecs=eigvecs, mean=estimator.mean)
