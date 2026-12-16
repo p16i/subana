@@ -16,6 +16,7 @@ dependencies = [
     "transformers>=5.27.1",
     "timm>=1.0.32",
     "scikit-learn>=1.9.1",
+    "matplotlib>=3.11.2",
 ]
 
 [project.urls]
@@ -35,6 +36,7 @@ dev = [
     "jupyter>=1.1.1,<2",
     "types-tqdm>=4.70.0.20261204",
     "pandas-stubs>=3.1.2.261202",
+    "matplotlib>=3.9,<4",
 ]
 docs = [
     "mkdocs>=1.4.2,<2",
