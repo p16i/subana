@@ -65,6 +65,26 @@ def construct_fh_with_projection(
     return fh
 
 
+def forward_with_forward_hook(
+    model: nn.Module,
+    layer: str,
+    x: torch.Tensor,
+    forward_hook: typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], None],
+) -> torch.Tensor:
+    handle = None
+    try:
+        module = get_module_for_layer(model=model, layer=layer)
+        handle = module.register_forward_hook(forward_hook)
+        # remark: calling an nn.Module is untyped (Any); the models used here return a tensor.
+        output: torch.Tensor = model(x)
+
+    finally:
+        if handle is not None:
+            handle.remove()
+
+    return output
+
+
 def get_feature_map_shape(
     model: nn.Module,
     layer: str,

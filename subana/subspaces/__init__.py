@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
-from typing import Any, TypeVar, Union
+from typing import Any, Optional, TypeVar, Union
 
 import torch
 from torch import nn
@@ -48,6 +48,10 @@ class Subspace(ABC):
     @property
     def d(self) -> int:
         return self._d
+
+    @property
+    def mean(self) -> Optional[torch.Tensor]:
+        return self._mean
 
 
 # remark: keep this at the bottom (pca.py imports from this module); importing it also registers PCA.
