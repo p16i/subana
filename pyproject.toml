@@ -67,6 +67,9 @@ show_error_codes = "True"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["*.py"]
+markers = [
+    "slow: long-running tests; deselect with -m 'not slow' (as in CI)",
+]
 
 [tool.ruff]
 target-version = "py39"
