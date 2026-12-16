@@ -1,11 +1,10 @@
 from collections import OrderedDict
-from collections.abc import Sequence
-from typing import Optional
+from collections.abc import Mapping
+from typing import Union
 
 import numpy as np
 import pytest
 import torch
-from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from subana.subspaces import PCA
@@ -26,7 +25,7 @@ class SubtractionPreTransform(torch.nn.Module):
     "center",
     [True, False, {"relu1": torch.randint(0, 5, size=(32,)).float(), "relu2": torch.randint(0, 5, size=(10,)).float()}],
 )
-def test_pca_2layer_mlp_estimation(center: bool) -> None:
+def test_pca_2layer_mlp_estimation(center: Union[bool, Mapping[str, torch.Tensor]]) -> None:
     torch.manual_seed(1)
 
     model = torch.nn.Sequential(
@@ -55,20 +54,21 @@ def test_pca_2layer_mlp_estimation(center: bool) -> None:
     with torch.no_grad():
         expected_outputs = {"relu1": model[:2](x), "relu2": model[:4](x)}
 
-    if isinstance(center, bool):
-        center = dict.fromkeys(["relu1", "relu2"], center)
+    layer_centers: Mapping[str, Union[bool, torch.Tensor]] = (
+        dict.fromkeys(layers, center) if isinstance(center, bool) else center
+    )
 
     for layer, output in expected_outputs.items():
         basis = pca[layer]
 
-        layer_center = center[layer]
+        layer_center = layer_centers[layer]
 
         assert basis.layer == layer
         d = output.shape[1]
 
         output_mean = output.mean(dim=0)
 
-        if isinstance(layer_center, bool):
+        if isinstance(layer_center, bool):  # noqa: SIM108
             expected_mean = output_mean if layer_center else None
         else:
             expected_mean = layer_center
@@ -77,7 +77,8 @@ def test_pca_2layer_mlp_estimation(center: bool) -> None:
             assert basis._mean is None
         else:
             assert isinstance(basis._mean, torch.Tensor)
-            np.testing.assert_allclose(basis._mean.numpy(), expected_mean, atol=1e-5)
+            assert expected_mean is not None
+            np.testing.assert_allclose(basis._mean.numpy(), expected_mean.numpy(), atol=1e-5)
 
         output = output - expected_mean if expected_mean is not None else output
 
