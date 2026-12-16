@@ -1,4 +1,5 @@
-from typing import Optional
+from collections.abc import Mapping
+from typing import Optional, Union
 
 import numpy as np
 import pytest
@@ -91,6 +92,9 @@ def assert_model_untouched(model: nn.Module, x: torch.Tensor, original_output: t
 SHAPES = [(256, 12), (256, 3, 12), (256, 12, 4, 4)]
 SHAPE_IDS = ["mlp", "vit", "cnn"]
 
+# remark: a fixed center, other than the mean of the data, shared by the test cases below.
+EXTERNAL_CENTER = {"layer1": torch.randint(0, 10, size=(12,), generator=torch.Generator().manual_seed(0)).float() / 100}
+
 
 @pytest.mark.parametrize(
     "center",
@@ -99,9 +103,7 @@ SHAPE_IDS = ["mlp", "vit", "cnn"]
         #
         True,
         #
-        {
-            "layer1": torch.randint(0, 10, size=(12,)).float() / 100,
-        },
+        EXTERNAL_CENTER,
     ],
 )
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
@@ -162,10 +164,11 @@ def test_functional_subspace_recovers_the_row_space(center: bool, shape: tuple[i
         subspace.Uk(5)
 
 
-@pytest.mark.parametrize("center", [False, True])
+@pytest.mark.parametrize("center", [False, True, EXTERNAL_CENTER])
 @pytest.mark.parametrize("shape", SHAPES, ids=SHAPE_IDS)
-@pytest.mark.skip
-def test_functional_subspace_recovers_pca_with_identity_head(center: bool, shape: tuple[int, ...]) -> None:
+def test_functional_subspace_recovers_pca_with_identity_head(
+    center: Union[bool, Mapping[str, torch.Tensor]], shape: tuple[int, ...]
+) -> None:
     """With an identity head, the loss is the reconstruction error of layer1's output, which PCA minimizes."""
     d = 12
     model, _ = make_model(d, rank=2, identity_head=True)
@@ -184,9 +187,14 @@ def test_functional_subspace_recovers_pca_with_identity_head(center: bool, shape
         model, ["layer1"], dl, center=center, arr_ks={"layer1": arr_ks}, lr=0.01, n_epochs=100, init_with_pca=False
     )["layer1"]
 
+    # the loss is E||(I - P)(x - mean)||^2, which the top eigenvectors of the second moment around the mean minimize
     flattened_x = to_features_last(x)
-    mean = flattened_x.mean(0)
-    if center:
+    if isinstance(center, bool):
+        mean = flattened_x.mean(0) if center else None
+    else:
+        mean = center["layer1"]
+
+    if mean is not None:
         flattened_x = flattened_x - mean
 
     _, expected = torch.linalg.eigh(flattened_x.T @ flattened_x / flattened_x.shape[0])
@@ -195,7 +203,10 @@ def test_functional_subspace_recovers_pca_with_identity_head(center: bool, shape
     for k in arr_ks:
         np.testing.assert_allclose(projector(subspace.Uk(k)), projector(expected[:, :k]), atol=1e-2)
 
-    if center:
+    if mean is None:
+        assert subspace._mean is None
+    else:
+        assert subspace._mean is not None
         np.testing.assert_allclose(subspace._mean.numpy(), mean.numpy(), atol=1e-4)
 
     assert_model_untouched(model, x, original_output)
