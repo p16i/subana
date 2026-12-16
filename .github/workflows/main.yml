@@ -43,8 +43,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # remark: tests marked `slow` are skipped here; run them locally with `uv run pytest`.
       - name: Run tests
-        run: uv run pytest tests/* --cov --cov-config=pyproject.toml --cov-report=xml
+        run: uv run pytest tests/* -m "not slow" --cov --cov-config=pyproject.toml --cov-report=xml
 
       # fixme: enable it later
       # - name: Check typing

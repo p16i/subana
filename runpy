@@ -1,5 +1,61 @@
 #!/bin/bash
 
+# usage: [WITH_DATA=imagenet,cifar100] ./runpy <command>, e.g., ./runpy pytest tests/
+#
+# 1. (re)build the container if needed; 2. set up the environment of the run; 3. run the command in the container.
+
+# 1. rebuild the container when the dependencies (or its definition) change.
+# remark: the hash of these files is stored next to the image; a mismatch, or a missing image, triggers a rebuild.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONTAINER_DEF="$ROOT_DIR/container/py312.def"
+CONTAINER_SIF="$ROOT_DIR/container/py312.sif"
+CONTAINER_HASH_FILE="$CONTAINER_SIF.hash"
+
+compute_deps_hash() {
+    cat "$ROOT_DIR/pyproject.toml" "$ROOT_DIR/uv.lock" "$CONTAINER_DEF" | sha256sum | cut -d' ' -f1
+}
+
+ensure_container_is_up_to_date() {
+    local expected_hash
+    expected_hash="$(compute_deps_hash)"
+
+    if [[ -f "$CONTAINER_SIF" && -f "$CONTAINER_HASH_FILE" && "$(cat "$CONTAINER_HASH_FILE")" == "$expected_hash" ]]; then
+        return 0
+    fi
+
+    # remark: lock, so that jobs started at the same time don't build the image concurrently.
+    exec 9>"$CONTAINER_SIF.lock"
+    flock 9
+
+    # another job may have rebuilt the image while we were waiting for the lock.
+    if [[ -f "$CONTAINER_SIF" && -f "$CONTAINER_HASH_FILE" && "$(cat "$CONTAINER_HASH_FILE")" == "$expected_hash" ]]; then
+        flock -u 9
+        return 0
+    fi
+
+    echo "pyproject.toml, uv.lock or $(basename "$CONTAINER_DEF") changed (or no image yet): rebuilding $CONTAINER_SIF.." >&2
+
+    # remark: build into a temporary file, so that a failed build keeps the previous image usable.
+    # the definition copies ./pyproject.toml and ./uv.lock, so build from the root of the repo.
+    # bind paths are meant for `apptainer run` (see step 2), so ignore any the caller has set: during the build,
+    # apptainer would try to mount them into the image being built, where their destination doesn't exist, and fail.
+    local tmp_sif="$CONTAINER_SIF.tmp.$$"
+    if ! (cd "$ROOT_DIR" && env -u APPTAINER_BINDPATH -u APPTAINER_BIND -u SINGULARITY_BINDPATH -u SINGULARITY_BIND \
+        apptainer build --force $APPTAINER_BUILD_ARGS "$tmp_sif" "$CONTAINER_DEF"); then
+        rm -f "$tmp_sif"
+        flock -u 9
+        echo "error: failed to build $CONTAINER_SIF" >&2
+        exit 1
+    fi
+
+    mv "$tmp_sif" "$CONTAINER_SIF"
+    echo "$expected_hash" > "$CONTAINER_HASH_FILE"
+    flock -u 9
+}
+
+ensure_container_is_up_to_date
+
+# 2. environment of the run.
 export WANDB_DIR=/tmp
 export WANDB_CACHE_DIR=/tmp/.cache/wandb
 
@@ -10,17 +66,16 @@ export CUBLAS_WORKSPACE_CONFIG=:4096:8
 
 export APPTAINER_BINDPATH="/home/space/datasets"
 
-if [[ $WITH_DATA -eq 1 ]]; then
-    if [ ! -f "$DATA_TEMP_DIR/imagenet.sqfs" ]; then
-        echo "copy data.."
-        # time cp ~/datasets/imagenet.sqfs /tmp/
-        # NEW UPDATED LOCATION FOR DATASETS
-        time rsync --progress ~/datasets/imagenet.sqfs $DATA_TEMP_DIR
+# datasets to copy and mount at /datasets/<name>, e.g., WITH_DATA=imagenet,cifar100.
+for name in ${WITH_DATA//,/ }; do
+    if [ ! -f "$DATA_TEMP_DIR/$name.sqfs" ]; then
+        echo "copy $name.."
+        time rsync --progress /home/space/datasets-sqfs/xaikd/$name.sqfs $DATA_TEMP_DIR
     fi
-    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/imagenet.sqfs:/datasets/imagenet:image-src=/"
-fi
+    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/$name.sqfs:/datasets/$name:image-src=/"
+done
 
-
+# 3. run the command in the container.
 apptainer run \
-    --nv ./container/py312.sif \
+    --nv "$CONTAINER_SIF" \
     "$@"

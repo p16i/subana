@@ -3,9 +3,10 @@ from abc import ABC, abstractmethod
 
 import pandas as pd
 import torch
-from numpy import typing as npt
 from torch import nn
 from torch.utils.data import DataLoader
+
+from subana.subspaces import Subspace
 
 
 class EvaluatorWithLowRankProjection(ABC):
@@ -19,19 +20,10 @@ class EvaluatorWithLowRankProjection(ABC):
     def evaluate(
         self,
         model: nn.Module,
-        layer: str,
+        subspace: Subspace,
         dataloader: DataLoader,
-        U: npt.NDArray,
-        arr_ks: npt.NDArray,
+        arr_ks: typing.Sequence[int],
         device: str = "cpu",
         verbose: bool = True,
     ) -> pd.DataFrame:
-        """
-        Evaluate the model or data based on the implementation.
-        """
-        pass
-
-    @property
-    @abstractmethod
-    def metric_keys(self) -> list[str]:
         pass

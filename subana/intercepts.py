@@ -30,6 +30,7 @@ def get_module_for_layer(model: nn.Module, layer: str) -> nn.Module:
 
 def construct_fh_with_projection(
     U: torch.Tensor,
+    bias: typing.Optional[torch.Tensor] = None,
     shape_normalizer: typing.Optional[FeatureMapShapeNormalizer] = None,
     device: str = "cpu",
 ) -> typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], torch.Tensor]:
@@ -40,14 +41,18 @@ def construct_fh_with_projection(
 
     UUT = (U @ U.T).unsqueeze(2).unsqueeze(3).to(device)
 
+    bias = bias.reshape(1, d, 1, 1) if bias is not None else torch.zeros(1, d, 1, 1)
+    bias = bias.to(device)
+
     def fh(mod: nn.Module, inp: tuple[typing.Any, ...], out: torch.Tensor) -> torch.Tensor:
         orig_shape = out.shape
 
         # canonicalize the featuremap shape
         if shape_normalizer is not None:
             out = shape_normalizer.to_cnn_shape(out)
-
+        out = out - bias
         out = F.conv2d(out, UUT)
+        out = out + bias
 
         # decanonicalize the featuremap shape
         if shape_normalizer is not None:
@@ -58,6 +63,27 @@ def construct_fh_with_projection(
         return out.reshape(orig_shape)
 
     return fh
+
+
+def forward_with_forward_hook(
+    model: nn.Module,
+    layer: str,
+    x: torch.Tensor,
+    # remark: a hook that returns a tensor replaces the layer's output, e.g., construct_fh_with_projection's.
+    forward_hook: typing.Callable[[nn.Module, tuple[typing.Any, ...], torch.Tensor], typing.Optional[torch.Tensor]],
+) -> torch.Tensor:
+    handle = None
+    try:
+        module = get_module_for_layer(model=model, layer=layer)
+        handle = module.register_forward_hook(forward_hook)
+        # remark: calling an nn.Module is untyped (Any); the models used here return a tensor.
+        output: torch.Tensor = model(x)
+
+    finally:
+        if handle is not None:
+            handle.remove()
+
+    return output
 
 
 def get_feature_map_shape(

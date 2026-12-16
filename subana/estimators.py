@@ -1,84 +1,27 @@
-import typing
-from collections.abc import Sequence
+from typing import Optional, Union
 
 import torch
-from torch import nn
-from torch.utils.data import DataLoader
-from tqdm.autonotebook import tqdm
 
-from subana import feature_map_shape_normalizers, intercepts, utils
-
-
-def estimate_cov_mat_at_layer(
-    model: nn.Module,
-    layer: str,
-    dataloader: DataLoader,
-    device="cpu",
-    pre_transform: typing.Optional[typing.Callable] = None,
-) -> torch.Tensor:
-    """Estimate (uncentered) covariance matrix at a given layer.
-
-    Args:
-        model (nn.Module): model to estimate covariance matrix for.
-        layer (str): at which layer we want to extract the covariance matrix
-        dataloader (DataLoader): use the first item in each batch as input to the model.
-        device (str, optional): _description_. Defaults to "cpu".
-        pre_transform (typing.Optional[typing.Callable], optional): _description_. Defaults to None.
-
-    Raises:
-        e: _description_
-
-    Returns:
-        torch.Tensor: _description_
-    """
-
-    estimator = CovarianceEstimator()
-
-    layer, shape_normalizer = feature_map_shape_normalizers.resolve_shape_normalizer(
-        model=model,
-        layer=layer,
-        dataloader=dataloader,
-        device=device,
-    )
-
-    hook = None
-
-    try:
-        module = intercepts.get_module_for_layer(model=model, layer=layer)
-        hook = module.register_forward_hook(intercepts.fh_intercept_output)
-
-        for batch in tqdm(dataloader, desc=f"[layer={layer}] estimating covariance matrix"):
-            x = batch[0] if isinstance(batch, Sequence) else batch
-
-            x = x.to(device)
-            _ = model(x)
-
-            layer_output = intercepts.get_module_output(module)
-
-            if pre_transform is not None:
-                layer_output = pre_transform(layer_output)
-
-            if shape_normalizer is not None:
-                layer_output = shape_normalizer.to_cnn_shape(layer_output)
-
-            estimator.update(layer_output)
-    finally:
-        if hook is not None:
-            hook.remove()
-
-    cov_mat = estimator.compute()
-    return cov_mat
+from subana import utils
 
 
 class CovarianceEstimator:
     """Batch-wisee covariance matrix estimator."""
 
-    def __init__(self):
-        self._cov_mat = None
+    def __init__(self, center: Union[bool, torch.Tensor] = False):
+        assert isinstance(center, bool) or isinstance(center, torch.Tensor)
+
+        self._center = center
+
+
+        self._external_mean = center if isinstance(center, torch.Tensor) else None
+        self._internal_mean: Optional[torch.Tensor] = None
+
+        self._cov_mat: Optional[torch.Tensor] = None
         self._N = 0
 
     @torch.no_grad()
-    def update(self, x: torch.Tensor):
+    def update(self, x: torch.Tensor) -> None:
         if len(x.shape) not in [2, 4]:
             raise ValueError(f"Expected input tensor with 2 or 4 dimensions, got shape {x.shape}")  # noqa: TRY003
 
@@ -88,25 +31,49 @@ class CovarianceEstimator:
         N, _ = x.shape
 
         # remark: we use cpu here to avoid memory issues when d is large.
-        curr_mat = ((x.T @ x) / N).cpu()
+        curr_mat = (x.T @ x).cpu() / N
 
-        if self._cov_mat is None:
+        if self._cov_mat is None or self._internal_mean is None:
             self._cov_mat = curr_mat
+            self._internal_mean = x.mean(dim=0).cpu()
             self._N = N
         else:
-            self._cov_mat = ((self.N * self._cov_mat) + (N * curr_mat)) / (self.N + N)
-            self._N = N + self.N
+            denom = self.N + N
+            self._cov_mat = ((self.N * self._cov_mat) + (N * curr_mat)) / denom
+            self._internal_mean = ((self.N * self._internal_mean) + (N * x.mean(dim=0).cpu())) / denom
+            self._N = denom
 
     @property
-    def cov_mat(self) -> typing.Union[torch.Tensor, None]:
-        return self._cov_mat
+    def cov(self) -> torch.Tensor:
+
+        cov_mat, center = self._get_fitted()
+
+        if center is not None:
+            m = self._internal_mean
+            assert m is not None  # remark: guaranteed by _get_fitted(); narrows the type for mypy.
+
+            # remark: this might lead to numerical issues (e.g., negative eigenvalues due to catastrophic cancellation)
+            cov_mat = cov_mat - torch.outer(center, m) - torch.outer(m, center) + torch.outer(center, center)
+
+        return cov_mat
+
+    @property
+    def mean(self) -> Optional[torch.Tensor]:
+        _, mean = self._get_fitted()
+        return mean
 
     @property
     def N(self) -> int:
         return self._N
 
-    def compute(self):
-        if self.cov_mat is None:
-            raise ValueError("Covariance matrix has not been computed yet.")  # noqa: TRY003
+    def _get_fitted(self) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
+        if self._cov_mat is None or self._internal_mean is None:
+            raise ValueError("The estimator is not yet fitted.")  # noqa: TRY003
 
-        return self.cov_mat.detach()
+        mean: Optional[torch.Tensor] = None
+        if isinstance(self._center, torch.Tensor):
+            mean = self._center
+        elif isinstance(self._center, bool) and self._center:
+            mean = self._internal_mean
+
+        return self._cov_mat, mean

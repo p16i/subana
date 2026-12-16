@@ -172,3 +172,12 @@ cython_debug/
 
 
 datasets
+# apptainer image built by ./runpy, with the hash of its dependencies and its build lock
+container/*.sif
+container/*.sif.hash
+container/*.sif.lock
+container/*.sif.tmp.*
+
+# token of ./jupyter.sh, generated once
+.jupyter-token
+jupyter.sh
