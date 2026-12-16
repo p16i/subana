@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import torch
 from numpy import typing as npt
+from sklearn.neighbors import NearestNeighbors
 from torch import nn
 from torch.utils.data import DataLoader
 from torchmetrics import MeanMetric
@@ -16,8 +17,6 @@ from subana.subspaces import Subspace
 from subana.utils.metrics import ArrayMetric
 
 from .interface import EvaluatorWithLowRankProjection
-
-from sklearn.neighbors import NearestNeighbors
 
 
 # todo: change name to output fideality evaluator
@@ -93,13 +92,15 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
             metric_norm.update(norm)
 
             for kix, k in enumerate(arr_ks):
-                Uk = subspace.Uk(k)
+                Uk = subspace.Uk(k) if k > 0 else torch.zeros(subspace.d, subspace.d)
+
                 hook = None
                 try:
                     module = intercepts.get_module_for_layer(model=model, layer=layer)
                     hook = module.register_forward_hook(
                         intercepts.construct_fh_with_projection(
                             Uk,
+                            bias=subspace._mean,
                             shape_normalizer=feature_map_shape_normalizer,
                             device=device,
                         )
