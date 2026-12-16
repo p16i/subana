@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# usage: [WITH_DATA=1] ./runpy <command>, e.g., ./runpy pytest tests/
+# usage: [WITH_DATA=imagenet,cifar100] ./runpy <command>, e.g., ./runpy pytest tests/
 #
 # 1. (re)build the container if needed; 2. set up the environment of the run; 3. run the command in the container.
 
@@ -66,15 +66,14 @@ export CUBLAS_WORKSPACE_CONFIG=:4096:8
 
 export APPTAINER_BINDPATH="/home/space/datasets"
 
-if [[ $WITH_DATA -eq 1 ]]; then
-    if [ ! -f "$DATA_TEMP_DIR/imagenet.sqfs" ]; then
-        echo "copy data.."
-        # time cp ~/datasets/imagenet.sqfs /tmp/
-        # NEW UPDATED LOCATION FOR DATASETS
-        time rsync --progress ~/datasets/imagenet.sqfs $DATA_TEMP_DIR
+# datasets to copy and mount at /datasets/<name>, e.g., WITH_DATA=imagenet,cifar100.
+for name in ${WITH_DATA//,/ }; do
+    if [ ! -f "$DATA_TEMP_DIR/$name.sqfs" ]; then
+        echo "copy $name.."
+        time rsync --progress ~/datasets/$name.sqfs $DATA_TEMP_DIR
     fi
-    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/imagenet.sqfs:/datasets/imagenet:image-src=/"
-fi
+    APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/$name.sqfs:/datasets/$name:image-src=/"
+done
 
 # 3. run the command in the container.
 apptainer run \
