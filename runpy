@@ -70,7 +70,7 @@ export APPTAINER_BINDPATH="/home/space/datasets"
 for name in ${WITH_DATA//,/ }; do
     if [ ! -f "$DATA_TEMP_DIR/$name.sqfs" ]; then
         echo "copy $name.."
-        time rsync --progress ~/datasets/$name.sqfs $DATA_TEMP_DIR
+        time rsync --progress /home/space/datasets-sqfs/xaikd/$name.sqfs $DATA_TEMP_DIR
     fi
     APPTAINER_BINDPATH="$APPTAINER_BINDPATH,$DATA_TEMP_DIR/$name.sqfs:/datasets/$name:image-src=/"
 done
