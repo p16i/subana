@@ -87,6 +87,9 @@ def test_reconstruction_error_with_low_rank_projection_evaluator(
     np.testing.assert_equal(df["k"].values, arr_ks)  # Check if k values are as expected
 
     np.testing.assert_allclose(df["recon_err"].values[-1], 0, atol=1e-5)
+    # with k < d the projection discards something, so the output must change
+    assert np.all(df["recon_err"].values[:-1] > 1e-3)
+    assert np.all(df["cossim"].values[:-1] < 1 - 1e-6)
 
     if num_classes > 0:
         assert np.all((df["acc_wrt_gt"] >= 0) & (df["acc_wrt_gt"] <= 1))

@@ -147,8 +147,6 @@ class ReconstructionErrorWithLowRankProjectionEvaluator(EvaluatorWithLowRankProj
                     .cpu()
                 )
 
-                recon_output = model(x).detach().cpu()
-
                 if len(self._n_neightbors) > 0:
                     arr_recon_feats[k].append(recon_output)
 
